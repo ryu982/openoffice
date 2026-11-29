@@ -18,6 +18,14 @@ import {
 export const DOC_OUTLINE_MAP_KEY = '개요수준'
 export const MIN_OUTLINE_LEVEL = 1
 export const MAX_OUTLINE_LEVEL = 10
+/**
+ * Deepest outline level a paragraph is given by its own paragraph shape alone. The engine's
+ * outline list stops there (see HIGH_OUTLINE_STYLE_RE), so a deeper level without its
+ * `개요 9`/`개요 10` style would drop the heading out of the outline.
+ */
+export const MAX_DIRECT_OUTLINE_LEVEL = 8
+/** Levels of a numbered (문단 번호) paragraph, as the paragraph shape dialog lists them. */
+export const MAX_NUMBER_LEVEL = 7
 
 // Layout-defining controls attached to paragraph 0 of a section that must not be moved or displaced.
 const FIRST_PARA_LAYOUT_CONTROLS = new Set(['secd', 'cold', 'pgnp', 'head', 'foot', 'pghd', 'nwno'])
@@ -505,6 +513,7 @@ function listParagraphStyles(doc) {
       id: style.id,
       name: typeof style.name === 'string' ? style.name.trim() : '',
       englishName: typeof style.englishName === 'string' ? style.englishName.trim() : '',
+      ...(Number.isInteger(style.paraShapeId) ? { paraShapeId: style.paraShapeId } : {}),
     })
   }
   return out
@@ -512,6 +521,22 @@ function listParagraphStyles(doc) {
 
 function findParagraphStyleByName(paraStyles, name) {
   return paraStyles.find((s) => (s.name || s.englishName) === name) ?? null
+}
+
+const CANONICAL_OUTLINE_STYLE_RE = /^(?:개요|Outline)\s*(\d{1,2})$/
+
+/**
+ * The level a style is named for (`개요 3`, `Outline 3`), or null. The name says what the
+ * style is for; whether it still gives that level is read from its paragraph shape.
+ */
+export function canonicalOutlineStyleLevel(style) {
+  for (const name of [style?.name, style?.englishName]) {
+    const match = typeof name === 'string' ? CANONICAL_OUTLINE_STYLE_RE.exec(name.trim()) : null
+    if (!match) continue
+    const level = Number(match[1])
+    if (level >= MIN_OUTLINE_LEVEL && level <= MAX_OUTLINE_LEVEL) return level
+  }
+  return null
 }
 
 function findNativeOutlineStyle(paraStyles, level) {
@@ -522,6 +547,167 @@ function findNativeOutlineStyle(paraStyles, level) {
     paraStyles.find((s) => s.englishName === enName || s.name === enName) ??
     null
   )
+}
+
+function headOf(props) {
+  if (!props || typeof props !== 'object') return null
+  const headType = typeof props.headType === 'string' ? props.headType : 'None'
+  const paraLevel = Number.isInteger(props.paraLevel) ? props.paraLevel : 0
+  return { headType, paraLevel }
+}
+
+/**
+ * How one outline (개요) or numbered (번호) paragraph moves a level, read from what the
+ * document already says instead of from a style's name:
+ *
+ * - the paragraph's own level is its paragraph shape's (`head`), whatever its style is called;
+ * - when the paragraph's style is what gives it that level, it moves to the style that gives
+ *   the next one: `개요 N` to `개요 N±1`, a style of the level mapping to the style mapped
+ *   there, any other style to the document's own style of that level;
+ * - otherwise (the level was set on the paragraph itself, or no such style exists) only the
+ *   paragraph's level changes and its style stays.
+ *
+ * `styles` are the document's paragraph styles (with `paraShapeId`), `headOfStyle(id)` the
+ * engine's description of a style's paragraph shape (`getStyleDetail(id).paraProps`). Returns `{ ok: true, headType, fromLevel, toLevel, style }` with
+ * `style` the style to apply or null, or `{ ok: false, reason }`.
+ */
+export function planHeadLevelChange({ head, style, styles, headOfStyle, delta, styleMap }) {
+  if (delta !== 1 && delta !== -1) return { ok: false, reason: 'unsupported_place' }
+  const own = headOf(head)
+  if (!own || (own.headType !== 'Outline' && own.headType !== 'Number')) {
+    return { ok: false, reason: 'not_found' }
+  }
+  const fromLevel = own.paraLevel + 1
+  const toLevel = fromLevel + delta
+  const deepest = own.headType === 'Outline' ? MAX_OUTLINE_LEVEL : MAX_NUMBER_LEVEL
+  if (toLevel < MIN_OUTLINE_LEVEL || toLevel > deepest) {
+    return { ok: false, reason: 'level_out_of_range', fromLevel, targetLevel: toLevel }
+  }
+
+  const list = Array.isArray(styles) ? styles : []
+  // The engine describes a style by the first paragraph that wears it when that paragraph
+  // is a numbered one, so a level set on that paragraph reads as the style's. The style
+  // list names the style's own shape: a description of another shape is not the style's,
+  // and then only a name the engine itself reads the level from (`개요 N`) says it.
+  const styleHead = (candidate) => {
+    const described = tryOr(() => headOfStyle?.(candidate.id), null)
+    const own = headOf(described)
+    const itsOwn =
+      !Number.isInteger(candidate.paraShapeId) ||
+      !Number.isInteger(described?.paraShapeId) ||
+      described.paraShapeId === candidate.paraShapeId
+    if (own && itsOwn) return own
+    const named = canonicalOutlineStyleLevel(candidate)
+    return named === null ? null : { headType: 'Outline', paraLevel: named - 1 }
+  }
+  const gives = (candidate, level) => {
+    const candidateHead = styleHead(candidate)
+    return candidateHead?.headType === 'Outline' && candidateHead.paraLevel + 1 === level
+  }
+
+  let target = null
+  const current = style ? (list.find((s) => s.id === style.id) ?? null) : null
+  if (own.headType === 'Outline' && current && gives(current, fromLevel)) {
+    if (canonicalOutlineStyleLevel(current) === fromLevel) {
+      target = list.find((s) => canonicalOutlineStyleLevel(s) === toLevel && gives(s, toLevel))
+    } else {
+      const currentName = current.name || current.englishName
+      const mapped =
+        isPlainObject(styleMap) && Object.prototype.hasOwnProperty.call(styleMap, currentName)
+      if (mapped) {
+        target = list.find(
+          (s) => s.id !== current.id && styleMap[s.name] === toLevel && gives(s, toLevel),
+        )
+      }
+      target ??= list.find(
+        (s) => s.id !== current.id && canonicalOutlineStyleLevel(s) === null && gives(s, toLevel),
+      )
+    }
+  }
+  target ??= null
+
+  if (!target && own.headType === 'Outline' && toLevel > MAX_DIRECT_OUTLINE_LEVEL) {
+    return {
+      ok: false,
+      reason: 'missing_style_in_doc',
+      styleName: `개요 ${toLevel}`,
+      fromLevel,
+      targetLevel: toLevel,
+    }
+  }
+  return {
+    ok: true,
+    headType: own.headType,
+    fromLevel,
+    toLevel,
+    style: target ? { id: target.id, name: target.name || target.englishName || '' } : null,
+  }
+}
+
+/**
+ * The style a paragraph of a level-mapped style (not an outline paragraph) moves to: the
+ * style mapped to the next level, as `changeOutlineLevel` picks it for such a heading.
+ */
+export function planMappedLevelChange({ styleName, delta, styleMap, appStyleMap, styles }) {
+  if (delta !== 1 && delta !== -1) return { ok: false, reason: 'unsupported_place' }
+  const map = isPlainObject(styleMap) ? styleMap : {}
+  if (!Object.prototype.hasOwnProperty.call(map, styleName)) {
+    return { ok: false, reason: 'not_found' }
+  }
+  const fromLevel = map[styleName]
+  const toLevel = fromLevel + delta
+  if (toLevel < MIN_OUTLINE_LEVEL || toLevel > MAX_OUTLINE_LEVEL) {
+    return { ok: false, reason: 'level_out_of_range', fromLevel, targetLevel: toLevel }
+  }
+  const resolved = resolveTargetStyleForItem(
+    { source: 'style' },
+    toLevel,
+    map,
+    isPlainObject(appStyleMap) ? appStyleMap : DEFAULT_OUTLINE_STYLE_MAP,
+    Array.isArray(styles) ? styles : [],
+  )
+  if (!resolved.ok) return { ...resolved, fromLevel, targetLevel: toLevel }
+  return { ok: true, fromLevel, toLevel, style: { id: resolved.id, name: resolved.name } }
+}
+
+/**
+ * The style map the editor's own level keys follow (document setting > app-wide setting >
+ * defaults). The agent plugin hands in how to read it; without one the defaults stand.
+ */
+let outlineStyleMapReader = null
+
+export function setOutlineStyleMapReader(reader) {
+  outlineStyleMapReader = typeof reader === 'function' ? reader : null
+}
+
+export function currentOutlineStyleMaps() {
+  const read = outlineStyleMapReader ? tryOr(() => outlineStyleMapReader(), null) : null
+  const appStyleMap = isPlainObject(read?.appStyleMap)
+    ? normalizeOutlineStyleMap(read.appStyleMap)
+    : { ...DEFAULT_OUTLINE_STYLE_MAP }
+  const styleMap = isPlainObject(read?.styleMap)
+    ? normalizeOutlineStyleMap(read.styleMap)
+    : { ...appStyleMap }
+  return { styleMap, appStyleMap }
+}
+
+function readParaHead(doc, sec, para) {
+  if (typeof doc.getParaPropertiesAt !== 'function') return null
+  return headOf(tryOr(() => parseJson(doc.getParaPropertiesAt(sec, para), null), null))
+}
+
+function styleHeadReader(doc) {
+  const cache = new Map()
+  return (id) => {
+    if (cache.has(id)) return cache.get(id)
+    const detail =
+      typeof doc.getStyleDetail === 'function'
+        ? tryOr(() => parseJson(doc.getStyleDetail(id), null), null)
+        : null
+    const described = detail?.paraProps ?? null
+    cache.set(id, described)
+    return described
+  }
 }
 
 function resolveTargetStyleForItem(item, targetLevel, effectiveStyleMap, appWideMap, paraStyles) {
@@ -623,6 +809,7 @@ export function changeOutlineLevel(doc, params) {
   }
 
   const paraStyles = listParagraphStyles(doc)
+  const headOfStyle = styleHeadReader(doc)
   const appWideMap =
     appStyleMap != null ? normalizeOutlineStyleMap(appStyleMap) : DEFAULT_OUTLINE_STYLE_MAP
 
@@ -641,6 +828,50 @@ export function changeOutlineLevel(doc, params) {
         targetLevel,
       }
     }
+    // An outline paragraph moves by what the document says of it (its own level, its
+    // style's level), not by the name `개요 N`: a level set on the paragraph itself stays
+    // put under a new style, and a document's own heading styles are not swapped away.
+    const head = item.source === 'outline' ? readParaHead(doc, item.sec, item.para) : null
+    if (head?.headType === 'Outline') {
+      const styleInfo =
+        typeof doc.getStyleAt === 'function'
+          ? tryOr(() => parseJson(doc.getStyleAt(item.sec, item.para), null), null)
+          : null
+      const planned = planHeadLevelChange({
+        head,
+        style: Number.isInteger(styleInfo?.id) ? { id: styleInfo.id } : null,
+        styles: paraStyles,
+        headOfStyle,
+        delta,
+        styleMap: outline.effectiveStyleMap,
+      })
+      const canSetLevel = typeof doc.applyParaFormat === 'function'
+      if (planned.ok && (planned.style || canSetLevel)) {
+        plan.push({
+          sec: item.sec,
+          para: item.para,
+          fromLevel: item.level,
+          toLevel: targetLevel,
+          ...(planned.style ? { styleId: planned.style.id } : {}),
+          styleName: planned.style?.name || item.styleName,
+          paraLevel: planned.toLevel - 1,
+        })
+        continue
+      }
+      if (!planned.ok && planned.reason !== 'not_found') {
+        return {
+          ok: false,
+          reason: planned.reason,
+          title: item.title,
+          sec: item.sec,
+          para: item.para,
+          fromLevel: item.level,
+          targetLevel,
+          ...(planned.styleName ? { styleName: planned.styleName } : {}),
+        }
+      }
+    }
+
     const resolved = resolveTargetStyleForItem(
       item,
       targetLevel,
@@ -672,10 +903,28 @@ export function changeOutlineLevel(doc, params) {
 
   const changed = []
   for (const step of plan) {
-    const raw = doc.applyStyle(step.sec, step.para, step.styleId)
-    const parsed = parseJson(raw, null)
-    if (parsed && parsed.ok === false) {
-      throw new Error(parsed.error || `Failed to apply style ${step.styleName}`)
+    if (step.styleId !== undefined) {
+      const raw = doc.applyStyle(step.sec, step.para, step.styleId)
+      const parsed = parseJson(raw, null)
+      if (parsed && parsed.ok === false) {
+        throw new Error(parsed.error || `Failed to apply style ${step.styleName}`)
+      }
+    }
+    // a style keeps what the paragraph was given on its own, its level too: the level is
+    // set on the paragraph when the style did not bring it
+    if (step.paraLevel !== undefined && typeof doc.applyParaFormat === 'function') {
+      const now = readParaHead(doc, step.sec, step.para)
+      if (now && now.paraLevel !== step.paraLevel) {
+        const raw = doc.applyParaFormat(
+          step.sec,
+          step.para,
+          JSON.stringify({ paraLevel: step.paraLevel }),
+        )
+        const parsed = parseJson(raw, null)
+        if (parsed && parsed.ok === false) {
+          throw new Error(parsed.error || `Failed to set outline level ${step.toLevel}`)
+        }
+      }
     }
     changed.push({
       sec: step.sec,

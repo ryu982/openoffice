@@ -85,7 +85,10 @@ import { findMatches, replaceFindMatches, revealFindMatch } from './find.mjs'
 import {
   changeOutlineLevel,
   moveOutlineSection,
+  readDocOutlineMap,
   readOutline,
+  resolveOutlineStyleMap,
+  setOutlineStyleMapReader,
   writeDocOutlineMap,
 } from './outline.mjs'
 import {
@@ -8126,6 +8129,12 @@ export const agentPlugin = {
     }
     registerTocHelpers(tocHelpers)
     let tocAppStyleMap = undefined
+    // the editor's own level keys (한 수준 증가/감소) follow the same level mapping as the
+    // outline tab: the document's setting, else the app-wide one the host handed in
+    setOutlineStyleMapReader(() => ({
+      appStyleMap: tocAppStyleMap,
+      styleMap: host.read((doc) => resolveOutlineStyleMap(tocAppStyleMap, readDocOutlineMap(doc))),
+    }))
 
     // the unsaved state as the editor sets it, in the same task as the edit: the app's close
     // prompt reads its copy of this, and a key typed just before closing must be in it

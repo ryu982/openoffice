@@ -27,6 +27,7 @@ import {
   recordStudioSlotRun,
   slotFromAltKey,
 } from './macro-recorder.mjs'
+import { currentOutlineStyleMaps, planHeadLevelChange, planMappedLevelChange } from './outline.mjs'
 import {
   HWPUNIT_PER_PX,
   cellExtents,
@@ -862,6 +863,41 @@ export function innerTableTabRow(ih) {
 }
 
 const digitOf = (n) => String(n % 10)
+
+/**
+ * The key that applies the style at this place in the document's style list (0 for the
+ * first), or '' past the tenth: what the style lists show beside a name, as Hangul does.
+ */
+export function styleKeyLabel(index) {
+  return Number.isInteger(index) && index >= 0 && index < STYLE_KEYS
+    ? `Ctrl+${digitOf(index + 1)}`
+    : ''
+}
+
+/**
+ * Shows each style's key beside its name in the toolbar's style list while the list is in
+ * use. The names themselves stay as they are (an option's label, not its text): the closed
+ * box is too narrow for both, and the plugin compares the text with the document's styles.
+ */
+export function installStyleKeyHints(doc) {
+  const select = doc?.querySelector?.('#style-name')
+  if (!select || select.dataset.ieumStyleKeys) return
+  select.dataset.ieumStyleKeys = 'on'
+  const show = () => {
+    Array.from(select.options).forEach((option, index) => {
+      const key = styleKeyLabel(index)
+      if (key) option.label = `${option.textContent}\u2003${key}`
+      else option.removeAttribute('label')
+    })
+  }
+  const hide = () => {
+    for (const option of select.options) option.removeAttribute('label')
+  }
+  for (const type of ['pointerdown', 'mousedown', 'keydown', 'focus']) {
+    select.addEventListener(type, show)
+  }
+  for (const type of ['change', 'blur']) select.addEventListener(type, hide)
+}
 
 /**
  * The studio's entries Hangul gives another meaning, or that only stood in for a key a browser
@@ -4589,6 +4625,154 @@ export function hancomCommands(locale, studio = {}) {
     })
   }
   return commands
+}
+
+const paraTargetJson = (target) => JSON.stringify(target.path)
+
+/** A paragraph the editor formats (its caret's, or each of a selection's): what it is now. */
+function headTargetState(wasm, target) {
+  if (target.kind === 'body') {
+    return {
+      props: wasm.getParaPropertiesAt(target.sec, target.para),
+      style: wasm.getStyleAt(target.sec, target.para),
+    }
+  }
+  if (target.kind === 'cell') {
+    const at = [
+      target.sec,
+      target.parentPara,
+      target.controlIdx,
+      target.cellIdx,
+      target.cellParaIdx,
+    ]
+    return { props: wasm.getCellParaPropertiesAt(...at), style: wasm.getCellStyleAt(...at) }
+  }
+  // a paragraph of a table in a table: the engine reads its shape by path, not its style
+  return {
+    props: wasm.getCellParaPropertiesAtByPath(
+      target.sec,
+      target.parentPara,
+      paraTargetJson(target),
+    ),
+    style: null,
+  }
+}
+
+function applyHeadStep(wasm, { target, style, paraLevel }) {
+  if (target.kind === 'body') {
+    if (style) wasm.applyStyle(target.sec, target.para, style.id)
+    if (paraLevel === undefined) return
+    if (wasm.getParaPropertiesAt(target.sec, target.para).paraLevel !== paraLevel) {
+      wasm.applyParaFormat(target.sec, target.para, JSON.stringify({ paraLevel }))
+    }
+    return
+  }
+  if (target.kind === 'cell') {
+    const at = [
+      target.sec,
+      target.parentPara,
+      target.controlIdx,
+      target.cellIdx,
+      target.cellParaIdx,
+    ]
+    if (style) wasm.applyCellStyle(...at, style.id)
+    if (paraLevel === undefined) return
+    if (wasm.getCellParaPropertiesAt(...at).paraLevel !== paraLevel) {
+      wasm.applyParaFormatInCell(...at, JSON.stringify({ paraLevel }))
+    }
+    return
+  }
+  if (paraLevel === undefined) return
+  wasm.applyParaFormatInCellByPath(
+    target.sec,
+    target.parentPara,
+    paraTargetJson(target),
+    JSON.stringify({ paraLevel }),
+  )
+}
+
+/**
+ * Hangul's 한 수준 증가 (delta -1) and 한 수준 감소 (delta 1) on the caret's paragraph or
+ * each paragraph of the selection, as one undo step. The studio's own read the level off a
+ * style named `개요 N` and applied `개요 N±1`: a paragraph whose level the document set any
+ * other way (on the paragraph itself, by a style of another name, a numbered paragraph, a
+ * style of the level mapping) did not move, and one that did kept a level set on itself.
+ * Here the level is the paragraph's own and the styles' own (planHeadLevelChange), and a
+ * paragraph of a mapped style moves to the style mapped to the next level.
+ *
+ * @returns {boolean} whether any paragraph moved
+ */
+export function changeHeadLevel(services, delta) {
+  const ih = services?.getInputHandler?.()
+  const wasm = services?.wasm
+  if (!ih || !wasm || (delta !== 1 && delta !== -1)) return false
+  try {
+    const targets = ih.getParaFormatTargetsAtCursor()
+    if (!Array.isArray(targets) || targets.length === 0) return false
+    const styles = wasm
+      .getStyleList()
+      .filter((style) => style.type === undefined || style.type === 0)
+    const heads = new Map()
+    const headOfStyle = (id) => {
+      if (!heads.has(id)) {
+        let head = null
+        try {
+          head = wasm.getStyleDetail(id)?.paraProps ?? null
+        } catch {
+          // a style the engine cannot describe gives no level
+        }
+        heads.set(id, head)
+      }
+      return heads.get(id)
+    }
+    const { styleMap, appStyleMap } = currentOutlineStyleMaps()
+
+    const steps = []
+    for (const target of targets) {
+      const { props, style } = headTargetState(wasm, target)
+      const byHead = () => {
+        const plan = planHeadLevelChange({
+          head: props,
+          style,
+          styles,
+          headOfStyle,
+          delta,
+          styleMap,
+        })
+        return plan.ok ? { target, style: plan.style, paraLevel: plan.toLevel - 1 } : null
+      }
+      const byMap = () => {
+        if (!style?.name) return null
+        const plan = planMappedLevelChange({
+          styleName: style.name,
+          delta,
+          styleMap,
+          appStyleMap,
+          styles,
+        })
+        return plan.ok ? { target, style: plan.style } : null
+      }
+      // an outline paragraph by its level; any other by the level its style is mapped to,
+      // and a numbered paragraph without such a style by its number level
+      const step = props?.headType === 'Outline' ? byHead() : (byMap() ?? byHead())
+      if (step) steps.push(step)
+    }
+    if (steps.length === 0) return false
+
+    const caret = ih.getCursorPosition()
+    ih.executeOperation({
+      kind: 'snapshot',
+      operationType: 'changeHeadLevel',
+      operation: (bridge) => {
+        for (const step of steps) applyHeadStep(bridge, step)
+        return { ...caret }
+      },
+    })
+    return true
+  } catch (err) {
+    console.warn('[hancom-keys] changeHeadLevel failed:', err)
+    return false
+  }
 }
 
 /** Menu items for the new commands, each after a studio item: [command, after, Korean, English]. */

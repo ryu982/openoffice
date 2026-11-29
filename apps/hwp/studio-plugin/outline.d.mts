@@ -3,6 +3,8 @@ import type { DeleteDocSettingResult, MarkDoc, WriteDocSettingResult } from './d
 export declare const DOC_OUTLINE_MAP_KEY: '개요수준'
 export declare const MIN_OUTLINE_LEVEL: 1
 export declare const MAX_OUTLINE_LEVEL: 10
+export declare const MAX_DIRECT_OUTLINE_LEVEL: 8
+export declare const MAX_NUMBER_LEVEL: 7
 export declare const DEFAULT_OUTLINE_STYLE_MAP: Readonly<Record<string, number>>
 
 export type OutlineStyleMap = Record<string, number>
@@ -18,6 +20,8 @@ export interface OutlineDoc extends MarkDoc {
   getPageNumberPos?(sec: number): string
   getPageNumberPosition?(sec: number): string
   applyStyle?(sec: number, para: number, styleId: number): string
+  applyParaFormat?(sec: number, para: number, propsJson: string): string
+  getStyleDetail?(styleId: number): string
   getParaPropertiesAt?(sec: number, para: number): string
   setParaShapeId?(sec: number, para: number, paraShapeId: number): string
   getLogicalLength?(sec: number, para: number): number
@@ -101,6 +105,88 @@ export declare function readOutline(
   doc: OutlineDoc | null | undefined,
   options?: ReadOutlineOptions,
 ): ReadOutlineResult
+
+/** A paragraph's or a style's place in a numbered list, as the engine's paragraph shape has it. */
+export interface ParagraphHead {
+  headType?: string
+  /** 0 for the first level */
+  paraLevel?: number
+  paraShapeId?: number
+}
+
+export interface LevelStyle {
+  id: number
+  name?: string
+  englishName?: string
+  type?: number
+  paraShapeId?: number
+}
+
+export type LevelRefusalReason =
+  | 'not_found'
+  | 'unsupported_place'
+  | 'level_out_of_range'
+  | 'no_mapped_style'
+  | 'missing_style_in_doc'
+
+export interface LevelRefusal {
+  ok: false
+  reason: LevelRefusalReason
+  fromLevel?: number
+  targetLevel?: number
+  styleName?: string
+}
+
+export type HeadLevelPlan =
+  | {
+      ok: true
+      headType: 'Outline' | 'Number'
+      fromLevel: number
+      toLevel: number
+      /** The style to apply, or null when only the paragraph's own level changes. */
+      style: { id: number; name: string } | null
+    }
+  | LevelRefusal
+
+export type MappedLevelPlan =
+  | { ok: true; fromLevel: number; toLevel: number; style: { id: number; name: string } }
+  | LevelRefusal
+
+export declare function canonicalOutlineStyleLevel(
+  style: { name?: string; englishName?: string } | null | undefined,
+): number | null
+
+export declare function planHeadLevelChange(input: {
+  head: ParagraphHead | null | undefined
+  style: { id: number } | null | undefined
+  styles: LevelStyle[]
+  headOfStyle?: (styleId: number) => ParagraphHead | null | undefined
+  delta: number
+  styleMap?: OutlineStyleMap | null
+}): HeadLevelPlan
+
+export declare function planMappedLevelChange(input: {
+  styleName: string
+  delta: number
+  styleMap: OutlineStyleMap | null | undefined
+  appStyleMap?: OutlineStyleMap | null
+  styles: LevelStyle[]
+}): MappedLevelPlan
+
+/** How the editor's own level keys read the level mapping; the agent plugin sets it. */
+export declare function setOutlineStyleMapReader(
+  reader:
+    | (() => {
+        styleMap?: OutlineStyleMap | null
+        appStyleMap?: OutlineStyleMap | null
+      } | null)
+    | null,
+): void
+
+export declare function currentOutlineStyleMaps(): {
+  styleMap: OutlineStyleMap
+  appStyleMap: OutlineStyleMap
+}
 
 export interface OutlinePlace {
   sec: number

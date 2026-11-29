@@ -391,6 +391,142 @@ describe('changeOutlineLevel against real @rhwp/core documents', () => {
   })
 })
 
+describe('changeOutlineLevel follows the levels the document already has', () => {
+  interface Head {
+    headType: string
+    paraLevel: number
+    alignment: string
+  }
+  const headAt = (doc: HwpDocument, para: number): Head =>
+    JSON.parse(doc.getParaPropertiesAt(0, para)) as Head
+  const styleAt = (doc: HwpDocument, para: number): string =>
+    (JSON.parse(doc.getStyleAt(0, para)) as { name: string }).name
+  /** A paragraph style of the document's own that gives an outline level (1-based). */
+  const outlineStyle = (doc: HwpDocument, name: string, level: number): number => {
+    const id = ensureStyle(doc, name)
+    expect(
+      doc.updateStyleShapes(
+        id,
+        '{}',
+        JSON.stringify({ headType: 'Outline', paraLevel: level - 1 }),
+      ),
+    ).toBe(true)
+    return id
+  }
+
+  it('moves a level set on the paragraph itself, which a new style alone would leave', () => {
+    const doc = makeBlankDoc(['직접 지정한 개요 문단', '개요 1에 수준만 바꾼 문단'])
+    // 바탕글 with an outline level of its own
+    doc.applyParaFormat(0, 0, JSON.stringify({ headType: 'Outline', paraLevel: 2 }))
+    // 개요 1 whose level was changed on the paragraph (as a level key leaves it)
+    doc.applyStyle(0, 1, styleIdByName(doc, '개요 1'))
+    doc.applyParaFormat(0, 1, JSON.stringify({ paraLevel: 1 }))
+    expect(readOutline(doc).items.map((i) => i.level)).toEqual([3, 2])
+
+    const first = changeOutlineLevel(doc, { sec: 0, para: 0, delta: 1, singleOnly: true })
+    expect(first).toMatchObject({
+      ok: true,
+      changed: [{ para: 0, fromLevel: 3, toLevel: 4, styleName: '바탕글' }],
+    })
+    expect(headAt(doc, 0)).toMatchObject({ headType: 'Outline', paraLevel: 3 })
+    expect(styleAt(doc, 0)).toBe('바탕글')
+
+    const second = changeOutlineLevel(doc, { sec: 0, para: 1, delta: -1, singleOnly: true })
+    expect(second).toMatchObject({
+      ok: true,
+      changed: [{ para: 1, fromLevel: 2, toLevel: 1, styleName: '개요 1' }],
+    })
+    expect(headAt(doc, 1)).toMatchObject({ headType: 'Outline', paraLevel: 0 })
+    expect(readOutline(doc).items.map((i) => i.level)).toEqual([4, 1])
+  })
+
+  it("moves between the document's own outline styles instead of swapping in 개요 N", () => {
+    const doc = makeBlankDoc(['큰 제목 문단', '짝이 없는 수준'])
+    const big = outlineStyle(doc, '큰제목', 1)
+    const mid = outlineStyle(doc, '중제목', 2)
+    doc.applyStyle(0, 0, big)
+    doc.applyStyle(0, 1, mid)
+
+    const demoted = changeOutlineLevel(doc, { sec: 0, para: 0, delta: 1, singleOnly: true })
+    expect(demoted).toMatchObject({
+      ok: true,
+      changed: [{ para: 0, fromLevel: 1, toLevel: 2, styleName: '중제목' }],
+    })
+    expect(styleAt(doc, 0)).toBe('중제목')
+
+    // no style of the document's own gives level 3: the level moves, the style stays
+    const deeper = changeOutlineLevel(doc, { sec: 0, para: 1, delta: 1, singleOnly: true })
+    expect(deeper).toMatchObject({
+      ok: true,
+      changed: [{ para: 1, fromLevel: 2, toLevel: 3, styleName: '중제목' }],
+    })
+    expect(styleAt(doc, 1)).toBe('중제목')
+    expect(headAt(doc, 1)).toMatchObject({ headType: 'Outline', paraLevel: 2 })
+    expect(readOutline(doc).items.map((i) => [i.level, i.styleName])).toEqual([
+      [2, '중제목'],
+      [3, '중제목'],
+    ])
+  })
+
+  it('keeps what else the paragraph was given when 개요 N moves to 개요 N±1', () => {
+    const doc = makeBlankDoc(['가운데 정렬한 개요'])
+    doc.applyStyle(0, 0, styleIdByName(doc, '개요 1'))
+    doc.applyParaFormat(0, 0, JSON.stringify({ alignment: 'center' }))
+
+    expect(changeOutlineLevel(doc, { sec: 0, para: 0, delta: 1 }).ok).toBe(true)
+    expect(styleAt(doc, 0)).toBe('개요 2')
+    expect(headAt(doc, 0)).toMatchObject({
+      headType: 'Outline',
+      paraLevel: 1,
+      alignment: 'center',
+    })
+  })
+
+  it('still reads 개요 N by its name when its first paragraph carries a level of its own', () => {
+    // the engine describes a style by the first numbered paragraph that wears it
+    const doc = makeBlankDoc(['수준을 따로 바꾼 첫 개요 1', '그대로인 개요 1'])
+    const outline1 = styleIdByName(doc, '개요 1')
+    doc.applyStyle(0, 0, outline1)
+    doc.applyParaFormat(0, 0, JSON.stringify({ paraLevel: 2 }))
+    doc.applyStyle(0, 1, outline1)
+
+    const res = changeOutlineLevel(doc, { sec: 0, para: 1, delta: 1, singleOnly: true })
+    expect(res).toMatchObject({
+      ok: true,
+      changed: [{ para: 1, fromLevel: 1, toLevel: 2, styleName: '개요 2' }],
+    })
+    expect(styleAt(doc, 1)).toBe('개요 2')
+    expect(headAt(doc, 1)).toMatchObject({ headType: 'Outline', paraLevel: 1 })
+    // the first paragraph keeps its own level
+    expect(headAt(doc, 0)).toMatchObject({ headType: 'Outline', paraLevel: 2 })
+  })
+
+  it('refuses a level past 8 that no style of the document gives, changing nothing', () => {
+    const doc = makeBlankDoc(['직접 지정한 8수준'])
+    doc.applyParaFormat(0, 0, JSON.stringify({ headType: 'Outline', paraLevel: 7 }))
+    const before = snapshotParagraphsAndOutline(doc)
+
+    expect(changeOutlineLevel(doc, { sec: 0, para: 0, delta: 1 })).toMatchObject({
+      ok: false,
+      reason: 'missing_style_in_doc',
+      styleName: '개요 9',
+      fromLevel: 8,
+      targetLevel: 9,
+    })
+    expect(snapshotParagraphsAndOutline(doc)).toEqual(before)
+  })
+
+  it('survives a save: the level and the style are what a reopened document reads', () => {
+    const doc = makeBlankDoc(['저장할 개요'])
+    doc.applyParaFormat(0, 0, JSON.stringify({ headType: 'Outline', paraLevel: 0 }))
+    expect(changeOutlineLevel(doc, { sec: 0, para: 0, delta: 1 }).ok).toBe(true)
+
+    const reopened = new HwpDocument(doc.exportHwp())
+    expect(headAt(reopened, 0)).toMatchObject({ headType: 'Outline', paraLevel: 1 })
+    expect(readOutline(reopened).items[0]).toMatchObject({ level: 2, source: 'outline' })
+  })
+})
+
 describe('moveOutlineSection against real @rhwp/core documents', () => {
   it('moves sections down and up (before and after) preserving heading levels, styles, and body paragraphs', () => {
     const doc = makeBlankDoc(['표지 문단'])
