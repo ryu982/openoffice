@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { driveAiBridge } from '@genoffice/electron-utils/drive-ai-bridge'
+import { generateEditorBridge } from '@genoffice/electron-utils/generate-editor-bridge'
 import { mcpToolsBridge } from '@genoffice/electron-utils/mcp-tools-bridge'
 import { outboundBridge } from '@genoffice/electron-utils/outbound-bridge'
+import { ACP_TOOL_BRIDGE_KEY } from '@genoffice/electron-utils/acp-tool-channels'
+import { acpToolBridge } from '@genoffice/electron-utils/acp-tool-bridge'
 import { userSkillsBridge } from '@genoffice/electron-utils/user-skills-bridge'
 import {
   PROJECT_FOLDER_BRIDGE_KEY,
@@ -29,7 +32,18 @@ import {
   installDropOpenBridge,
 } from '@genoffice/electron-utils/drop-open'
 import { AI_CHANNELS, HWP_CHANNELS } from '../shared/ipc'
-import type { HwpApi, PreviewAction, PrintJob, PrintMode, SaveMode, UiTheme } from '../shared/ipc'
+import type {
+  BibEntry,
+  BibKeyRenameInfo,
+  HwpApi,
+  MacroRecord,
+  OutlineStyleMap,
+  PreviewAction,
+  PrintJob,
+  PrintMode,
+  SaveMode,
+  UiTheme,
+} from '../shared/ipc'
 import type { SubscriptionApi } from '../shared/subscription-api'
 import {
   SUBSCRIPTION_CONNECT_HELP_CHANNEL,
@@ -116,12 +130,21 @@ const api: HwpApi = {
   commitSave: (bytes, tabs, options) =>
     ipcRenderer.invoke(HWP_CHANNELS.commitSave, bytes, tabs, options),
   abortSave: () => ipcRenderer.send(HWP_CHANNELS.abortSave),
+  beginSubmissionSave: () => ipcRenderer.invoke(HWP_CHANNELS.beginSubmissionSave),
+  commitSubmissionSave: (bytes, tabs, options) =>
+    ipcRenderer.invoke(HWP_CHANNELS.commitSubmissionSave, bytes, tabs, options),
+  abortSubmissionSave: () => ipcRenderer.send(HWP_CHANNELS.abortSubmissionSave),
   requestFileCommand: (command) => ipcRenderer.send(HWP_CHANNELS.fileCommand, command),
   setDirty: (dirty) => ipcRenderer.send(HWP_CHANNELS.dirtyChanged, dirty),
   onSaveRequest: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, mode: SaveMode) => handler(mode)
     ipcRenderer.on(HWP_CHANNELS.saveRequest, listener)
     return () => ipcRenderer.removeListener(HWP_CHANNELS.saveRequest, listener)
+  },
+  onSubmissionSaveRequest: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(HWP_CHANNELS.submissionSaveRequest, listener)
+    return () => ipcRenderer.removeListener(HWP_CHANNELS.submissionSaveRequest, listener)
   },
   onPrintRequest: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, mode: PrintMode) => handler(mode)
@@ -261,6 +284,50 @@ const api: HwpApi = {
     ipcRenderer.invoke(AI_CHANNELS.imageSearch, query, maxResults),
   generateImage: (op) => ipcRenderer.invoke(HWP_CHANNELS.aiGenerateImage, op),
   fetchImage: (url) => ipcRenderer.invoke(HWP_CHANNELS.fetchImage, url),
+  getOutlineStyleMap: () => ipcRenderer.invoke(HWP_CHANNELS.getOutlineStyleMap),
+  setOutlineStyleMap: (map) => ipcRenderer.invoke(HWP_CHANNELS.setOutlineStyleMap, map),
+  onOutlineStyleMapChanged: (handler) => {
+    const listener = (_e: Electron.IpcRendererEvent, map: OutlineStyleMap) => handler(map)
+    ipcRenderer.on(HWP_CHANNELS.outlineStyleMapChanged, listener)
+    return () => ipcRenderer.removeListener(HWP_CHANNELS.outlineStyleMapChanged, listener)
+  },
+  bibReadState: () => ipcRenderer.invoke(HWP_CHANNELS.bibReadState),
+  bibList: () => ipcRenderer.invoke(HWP_CHANNELS.bibList),
+  bibAdd: (input) => ipcRenderer.invoke(HWP_CHANNELS.bibAdd, input),
+  bibUpdate: (id, patch) => ipcRenderer.invoke(HWP_CHANNELS.bibUpdate, id, patch),
+  bibDelete: (id) => ipcRenderer.invoke(HWP_CHANNELS.bibDelete, id),
+  bibVerify: (id) => ipcRenderer.invoke(HWP_CHANNELS.bibVerify, id),
+  bibAddAiCandidates: (candidates) =>
+    ipcRenderer.invoke(HWP_CHANNELS.bibAddAiCandidates, candidates),
+  bibPickImportFile: () => ipcRenderer.invoke(HWP_CHANNELS.bibPickImportFile),
+  bibPreviewImport: (candidates) => ipcRenderer.invoke(HWP_CHANNELS.bibPreviewImport, candidates),
+  bibCommitImport: (entries, options) =>
+    ipcRenderer.invoke(HWP_CHANNELS.bibCommitImport, entries, options),
+  bibExportFile: (format, options) =>
+    ipcRenderer.invoke(HWP_CHANNELS.bibExportFile, format, options),
+  onBibChanged: (handler) => {
+    const listener = (_e: Electron.IpcRendererEvent, entries: BibEntry[]) => handler(entries)
+    ipcRenderer.on(HWP_CHANNELS.bibChanged, listener)
+    return () => ipcRenderer.removeListener(HWP_CHANNELS.bibChanged, listener)
+  },
+  onBibKeyRenamed: (handler) => {
+    const listener = (_e: Electron.IpcRendererEvent, info: BibKeyRenameInfo) => handler(info)
+    ipcRenderer.on(HWP_CHANNELS.bibKeyRenamed, listener)
+    return () => ipcRenderer.removeListener(HWP_CHANNELS.bibKeyRenamed, listener)
+  },
+  macrosReadState: () => ipcRenderer.invoke(HWP_CHANNELS.macrosReadState),
+  macrosAdd: (input) => ipcRenderer.invoke(HWP_CHANNELS.macrosAdd, input),
+  macrosUpdate: (id, patch) => ipcRenderer.invoke(HWP_CHANNELS.macrosUpdate, id, patch),
+  macrosDelete: (id) => ipcRenderer.invoke(HWP_CHANNELS.macrosDelete, id),
+  macrosAssignSlot: (id, slot) => ipcRenderer.invoke(HWP_CHANNELS.macrosAssignSlot, id, slot),
+  macrosPickImportFile: () => ipcRenderer.invoke(HWP_CHANNELS.macrosPickImportFile),
+  macrosCommitImport: (input) => ipcRenderer.invoke(HWP_CHANNELS.macrosCommitImport, input),
+  macrosExportFile: (id) => ipcRenderer.invoke(HWP_CHANNELS.macrosExportFile, id),
+  onMacrosChanged: (handler) => {
+    const listener = (_e: Electron.IpcRendererEvent, macros: MacroRecord[]) => handler(macros)
+    ipcRenderer.on(HWP_CHANNELS.macrosChanged, listener)
+    return () => ipcRenderer.removeListener(HWP_CHANNELS.macrosChanged, listener)
+  },
   aiToolCapabilities: () => ipcRenderer.invoke(AI_CHANNELS.toolCapabilities),
   onAiStream: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, chunk: AiStreamChunk) => handler(chunk)
@@ -279,6 +346,7 @@ contextBridge.exposeInMainWorld(APP_CHOICE_BRIDGE_KEY, {
 // Google Drive for this editor's AI: search and read only (decision 0033)
 contextBridge.exposeInMainWorld('aiOfficeDriveAi', driveAiBridge())
 contextBridge.exposeInMainWorld('aiOfficeOutbound', outboundBridge())
+contextBridge.exposeInMainWorld(ACP_TOOL_BRIDGE_KEY, acpToolBridge())
 // the person's MCP servers for this editor's AI: list and call approved tools (the shell checks each)
 contextBridge.exposeInMainWorld('aiOfficeMcpTools', mcpToolsBridge())
 // the person's skills: the AI panel's `/` list and skill reads, skill cards (shell main checks each)
@@ -301,5 +369,6 @@ contextBridge.exposeInMainWorld('projectApi', projectApi)
 // project folders (decision 0088): main identifies this window, the bridge forwards ids only
 contextBridge.exposeInMainWorld(PROJECT_FOLDER_BRIDGE_KEY, projectFolderBridge(ipcRenderer))
 
+contextBridge.exposeInMainWorld('aiOfficeGenerateEditor', generateEditorBridge())
 // open documents dragged from the OS onto this tab as a new shell tab
 installDropOpenBridge()

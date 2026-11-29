@@ -19,6 +19,14 @@
 import { openDocumentInfo } from './document-info.mjs'
 import { convertToHanja } from './hanja.mjs'
 import { autoFillBlock } from './table-auto-fill.mjs'
+import { isTableCellPosition } from './textbox-edit.mjs'
+import { WORKPANE_COMMAND_EVENT, MACRO_COMMAND_EVENT } from './workpane-menu.mjs'
+import {
+  hasAssignedMacroSlot,
+  isMacroRecordingActive,
+  recordStudioSlotRun,
+  slotFromAltKey,
+} from './macro-recorder.mjs'
 import {
   HWPUNIT_PER_PX,
   cellExtents,
@@ -33,6 +41,17 @@ import {
 
 export { installHanjaKey } from './hanja.mjs'
 export {
+  hasAdjacentProtectedObject,
+  hasAssignedMacroSlot,
+  isMacroRecordingActive,
+  recordStudioCommand,
+  recordStudioKey,
+  recordStudioMouseClick,
+  recordStudioSlotRun,
+  recordStudioText,
+  setAssignedMacroSlots,
+} from './macro-recorder.mjs'
+export {
   axisLockedPoint,
   cancelObjectDrag,
   copyObjectDrag,
@@ -43,6 +62,103 @@ export {
   dragKeepsRatio,
   ratioResizedBox,
 } from './object-drag.mjs'
+
+function isMacHostPlatform() {
+  if (typeof navigator !== 'undefined') {
+    const platform = navigator.userAgentData?.platform || navigator.platform || ''
+    const ua = navigator.userAgent || ''
+    if (/mac/i.test(platform) || /mac os x/i.test(ua)) return true
+  }
+  if (typeof globalThis.process === 'object' && globalThis.process?.platform === 'darwin') {
+    return true
+  }
+  return false
+}
+
+function isNonEditorInputTarget(target) {
+  if (!target || typeof target !== 'object') return false
+  if (
+    typeof target.closest === 'function' &&
+    target.closest('[role="dialog"], .macro-modal, .workpane-panel')
+  ) {
+    return true
+  }
+  const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : ''
+  if (tag === 'INPUT' || tag === 'SELECT') return true
+  if (target.isContentEditable === true) return true
+  if (
+    typeof target.getAttribute === 'function' &&
+    target.getAttribute('contenteditable') === 'true'
+  ) {
+    return true
+  }
+  if (tag === 'TEXTAREA') {
+    const isEditorHiddenTextarea =
+      target.style?.opacity === '0' || target.getAttribute?.('aria-label') === '문서 편집 입력'
+    if (!isEditorHiddenTextarea) return true
+  }
+  return false
+}
+
+/**
+ * Standard macro shortcuts wired ahead of the editor's default Alt handling:
+ * - Alt+Shift+H: toggle macro recording
+ * - Alt+Shift+X: stop macro recording (only while recording is active)
+ * - Alt+1..Alt+9, Alt+0, Alt+-: run assigned macro slots 1..11 (unassigned slots pass through)
+ *
+ * Disabled on macOS (Option key composes characters), during IME composition, and
+ * when focus is inside a dialog or non-editor input element.
+ */
+export function macroShortcutKey(e, options = undefined) {
+  if (!e?.altKey || e.ctrlKey || e.metaKey) return false
+  const isMac = options?.isMac !== undefined ? Boolean(options.isMac) : isMacHostPlatform()
+  if (isMac) return false
+  if (e.isComposing === true || e.keyCode === 229) return false
+  if (isNonEditorInputTarget(e.target)) return false
+
+  if (e.shiftKey) {
+    const code = typeof e.code === 'string' ? e.code : ''
+    const key = typeof e.key === 'string' ? e.key.toLowerCase() : ''
+    if (code === 'KeyH' || key === 'h' || e.key === 'ㅗ') {
+      e.preventDefault?.()
+      globalThis.dispatchEvent?.(
+        new CustomEvent(MACRO_COMMAND_EVENT, {
+          detail: { action: 'toggle-record' },
+        }),
+      )
+      return true
+    }
+    if ((code === 'KeyX' || key === 'x' || e.key === 'ㅌ') && isMacroRecordingActive()) {
+      e.preventDefault?.()
+      globalThis.dispatchEvent?.(
+        new CustomEvent(MACRO_COMMAND_EVENT, {
+          detail: { action: 'stop-record' },
+        }),
+      )
+      return true
+    }
+    return false
+  }
+  const slot = slotFromAltKey(e)
+  if (slot !== null) {
+    const isAssigned =
+      options?.assignedSlots && typeof options.assignedSlots.has === 'function'
+        ? options.assignedSlots.has(slot)
+        : hasAssignedMacroSlot(slot)
+    if (!isAssigned) return false
+    e.preventDefault?.()
+    if (isMacroRecordingActive()) {
+      recordStudioSlotRun(slot)
+    }
+    globalThis.dispatchEvent?.(
+      new CustomEvent(MACRO_COMMAND_EVENT, {
+        detail: { action: 'run-slot', slot },
+      }),
+    )
+    return true
+  }
+  return false
+}
 
 export const HANCOM_KEYS_MODULE = '@ieum/hancom-keys'
 
@@ -236,6 +352,7 @@ export function nestedTableAt(ih) {
     depth = depthOf(cursor.getCellTableContext?.()?.cellPath)
   } else {
     const pos = cursor.getPosition?.() ?? ih.getCursorPosition?.()
+    if (!isTableCellPosition(ih?.wasm ?? cursor?.wasm, pos)) return null
     depth = pos?.parentParaIndex === undefined ? 0 : depthOf(pos.cellPath)
   }
   if (depth < 2) return null
@@ -762,10 +879,13 @@ export const REMOVED_SHORTCUTS = [
   [{ key: 'ㅇ', alt: true, shift: true }, 'format:align-distribute'],
   // Hangul's Ctrl+0 is the tenth style; 100% stays on Ctrl+G,Q, as in Hangul
   [{ key: '0', ctrl: true }, 'view:zoom-100'],
+  // Ctrl+F opens the left workpane Find tab; the editor's own find dialog stays on Ctrl+Q,F
+  [{ key: 'f', ctrl: true }, 'edit:find'],
 ]
 
 /** Hangul's keys the studio lacks, ahead of its own so they win a tie. */
 export const ADDED_SHORTCUTS = [
+  [{ key: 'f', code: 'KeyF', ctrl: true }, 'ieum:workpane-find'],
   [{ key: 'y', code: 'KeyY', ctrl: true }, 'ieum:delete-line'],
   [{ key: 'c', code: 'KeyC', ctrl: true, shift: true }, 'format:align-center'],
   [{ key: 'r', code: 'KeyR', ctrl: true, shift: true }, 'format:align-right'],
@@ -813,6 +933,7 @@ export function adaptToHancom(shortcuts) {
 
 /** The menu labels that follow the keys; the studio shows these next to its menu items. */
 export const LABELS = {
+  'edit:find': 'Ctrl+Q,F',
   'format:align-center': 'Ctrl+Shift+C',
   'format:align-right': 'Ctrl+Shift+R',
   'format:align-distribute': 'Ctrl+Shift+T',
@@ -3132,7 +3253,7 @@ function hancomTableRowKey(ih, e) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return false
   const pos = ih.getCursorPosition?.()
   if (!pos) return false
-  if (cursor.isInTextBox?.() && depthOf(pos.cellPath) < 2) return false
+  if (!isTableCellPosition(ih?.wasm ?? cursor?.wasm, pos)) return false
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
     if (ih.dispatcher?.isEnabled?.('ieum:table-insert-row-below')) {
@@ -4190,6 +4311,18 @@ function pageNumberDialog(ModalDialog, ko, start, onApply) {
 }
 
 /**
+ * Studio UI primitives captured when `hancomCommands` registers in `main.ts`,
+ * so plugin dialogs (such as TOC and Index dialogs) reuse the editor's native
+ * `ModalDialog` shell and `showToast` notifications without importing studio internals.
+ */
+export function getStudioModalParts() {
+  return {
+    ModalDialog: modalDialog,
+    showToast: toastSink,
+  }
+}
+
+/**
  * The commands behind the keys the studio has no command for. `locale` is the studio's, which
  * shows itself in Korean or English only; the labels show in its command palette. `studio` hands
  * over what of the studio a command builds on (the studio-hancom-commands patch passes it):
@@ -4257,6 +4390,19 @@ export function hancomCommands(locale, studio = {}) {
       canExecute: (ctx) => ctx.hasDocument && !ctx.isFormMode,
       execute(services) {
         void convertToHanja(services, { ...studio, locale })
+      },
+    },
+    {
+      id: 'ieum:workpane-find',
+      label: ko ? '찾기 작업창' : 'Find Pane',
+      shortcutLabel: 'Ctrl+F',
+      canExecute: (ctx) => ctx.hasDocument,
+      execute() {
+        globalThis.dispatchEvent?.(
+          new CustomEvent(WORKPANE_COMMAND_EVENT, {
+            detail: { action: 'open', tab: 'find', focus: true },
+          }),
+        )
       },
     },
     {

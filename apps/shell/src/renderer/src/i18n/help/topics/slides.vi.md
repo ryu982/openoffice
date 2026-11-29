@@ -56,6 +56,8 @@ Menu đi theo chỗ bạn nhấp chuột phải:
 - Bạn có thể tiếp tục điều chỉnh bằng bảng AI.
 - Chuột phải vào vùng chọn chữ hay phần tử hình/video/âm thanh ▸ **Ẩn vùng chọn khỏi AI** để giấu khỏi mắt mô hình (chi tiết ở chương bảng AI); slide có nội dung ẩn sẽ bỏ qua bước kiểm tra chụp màn hình tự động.
 
+- Trong trợ lý AI, mở **Mẫu**, tìm theo tên hoặc lọc theo mục đích. Xem trước trang bìa, nội dung và bảng hoặc sơ đồ, rồi chọn **Dùng kiểu này** cho những trang chiếu tiếp theo do AI tạo.
+
 ## Trình chiếu và xuất
 
 - **Xuất dưới dạng PDF**: raster hóa từng trang trong một cửa sổ ẩn, có thanh tiến trình và bộ giám sát quá thời gian cho các bộ trang chiếu lớn.

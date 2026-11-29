@@ -12,6 +12,7 @@ import {
   useSubscriptionUsageUpdates,
 } from '@genoffice/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Lang } from '@genoffice/i18n'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import {
   AgentLoop,
@@ -29,6 +30,8 @@ import {
   type AiSubscriptionUsage,
 } from '@genoffice/ai-provider/browser'
 import {
+  AiAttachMenu,
+  AiAssistantBody,
   AiBlockedNotice,
   AiChangesCard,
   AiComposer,
@@ -36,6 +39,10 @@ import {
   AiFirstConnectionNotice,
   AiInputTruncatedNotice,
   AiMark,
+  AiQuestionCard,
+  AiQuestionReceipt,
+  isQuestionToolActivity,
+  questionToolActivities,
   AiToolsUnsupportedNotice,
   AiQueueStrip,
   AI_QUEUE_LABELS,
@@ -45,7 +52,10 @@ import {
   AiUsageChip,
   addTokenUsage,
   aiSubscriptionText,
+  buildMemoBatchPromptSection,
   changeStoredAiSettings,
+  openGenerateForCurrentDocument,
+  useAiInlineQuestions,
   useAiSendGate,
   useChatRunQueue,
   McpPermissionCard,
@@ -62,6 +72,7 @@ import {
   SkillUsedNotes,
   useSkillProposals,
   useSkillTemplates,
+  type ReviewMemoItem,
   type TemplateDocument,
   type AiChangesState,
   type AiScopeQuoteData,
@@ -74,8 +85,9 @@ import {
   type SkillUse,
 } from '@genoffice/ui'
 import { aiLangDirective, t as tGlobal, useI18n } from '../i18n/locale'
-import { createFileNav, Markdown } from '@genoffice/ui'
+import { createFileNav } from '@genoffice/ui'
 import { createPdfSkill } from './pdf-skill'
+import { pdfNotesToReviewMemos, type PdfNoteSource } from './memo-attach'
 import type { PdfAiRun, PdfRevertVerdict } from './ai-run-changes'
 import { createElectronTransport } from './transport'
 import {
@@ -128,6 +140,63 @@ interface ToolActivity {
   running?: boolean
   isError?: boolean
   output?: string
+  /** Tool input (JSON); kept for question tools so a reopened chat redraws the card */
+  input?: string
+}
+
+/** Cap on a question tool's input and output kept in the transcript (the store cuts at 16,000 too) */
+const QUESTION_TOOL_FIELD_MAX = 16_000
+
+/** A question tool's input as JSON for the transcript; undefined when it cannot be written. */
+function questionInputText(input: unknown): string | undefined {
+  try {
+    const text = JSON.stringify(input)
+    return text ? text.slice(0, QUESTION_TOOL_FIELD_MAX) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** A stored tool activity as the transcript shows it (question tools keep their input too). */
+function restoredToolOf(tool: {
+  readonly name: string
+  readonly summary: string
+  readonly isError?: boolean | undefined
+  readonly input?: string | undefined
+  readonly output?: string | undefined
+}): ToolActivity {
+  return {
+    name: tool.name,
+    summary: tool.summary,
+    isError: tool.isError,
+    ...(isQuestionToolActivity(tool) && tool.input !== undefined ? { input: tool.input } : {}),
+    output: tool.output,
+  }
+}
+
+/**
+ * The work steps of one reply. A restored reply draws each question tool as a
+ * read-only card instead of a step; a live reply keeps its card at the foot of the chat.
+ */
+function ReplyToolSteps({
+  lang,
+  tools,
+  restored,
+}: {
+  lang: Lang
+  tools: ToolActivity[] | undefined
+  restored: boolean | undefined
+}): ReactElement | null {
+  if (!tools || tools.length === 0) return null
+  if (!restored) return <AiWorkSteps lang={lang} steps={tools} />
+  return (
+    <>
+      <AiWorkSteps lang={lang} steps={tools.filter((tool) => !isQuestionToolActivity(tool))} />
+      {questionToolActivities(tools).map((activity, k) => (
+        <AiQuestionReceipt key={`q${k}`} lang={lang} activity={activity} />
+      ))}
+    </>
+  )
 }
 
 interface ChatEntry {
@@ -154,6 +223,8 @@ interface ChatEntry {
   otherEditorTools?: OtherEditorTools
   /** the run that ended with this reply changed the document: its changes card */
   changes?: { run: PdfAiRun; state: AiChangesState }
+  /** came from a stored conversation: question cards are read-only */
+  restored?: boolean
 }
 
 /** The document side of the changes card (App.tsx): recording a run, taking it back, its marks */
@@ -174,12 +245,8 @@ function entryFromProject(m: ProjectChatEntry & { skillProposals?: string[] }): 
   return {
     role: m.role,
     text: m.text,
-    tools: m.tools?.map((tool) => ({
-      name: tool.name,
-      summary: tool.summary,
-      isError: tool.isError,
-      output: tool.output,
-    })),
+    restored: true,
+    tools: m.tools?.map(restoredToolOf),
     ...(m.scope ? { scope: m.scope } : {}),
     ...(m.role === 'user' && skillChipRefsOf(m.skills).length > 0
       ? { skills: skillChipRefsOf(m.skills) }
@@ -247,6 +314,8 @@ export function AiPanel({
   const { lang, t } = useI18n()
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [prompt, setPrompt] = useState('')
+  const inlineQuestions = useAiInlineQuestions()
+  const [attachedMemos, setAttachedMemos] = useState<ReviewMemoItem[]>([])
   const [busy, setBusy] = useState(false)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
   const msgQueueRef = useRef<ChatRunQueue<{ skillUse: SkillUse }> | null>(null)
@@ -258,6 +327,8 @@ export function AiPanel({
       // nothing can run right now: the message stays queued, and in front of "not connected"
       // the queue is paused so it does not start by itself after a sign-in
       if (!sendGate.admitQueued(() => msgQueueRef.current?.setPaused(true))) return false
+      // the queued message starts its own run: it gets its one card
+      inlineQuestions.supersedeOpen()
       send(text, null, meta.skillUse)
       return true
     },
@@ -405,6 +476,7 @@ export function AiPanel({
               name: tool.name,
               summary: tool.summary,
               isError: tool.isError,
+              ...(tool.input ? { input: tool.input } : {}),
               output: tool.output,
             })),
           }
@@ -428,6 +500,7 @@ export function AiPanel({
                 name: tool.name,
                 summary: tool.summary,
                 isError: tool.isError,
+                ...(tool.input ? { input: tool.input } : {}),
                 output: tool.output,
               })),
             }
@@ -478,12 +551,8 @@ export function AiPanel({
           ...msgs.map((m) => ({
             role: m.role,
             text: m.text,
-            tools: m.tools?.map((tool) => ({
-              name: tool.name,
-              summary: tool.summary,
-              isError: tool.isError,
-              output: tool.output,
-            })),
+            restored: true,
+            tools: m.tools?.map(restoredToolOf),
             ...(m.scope ? { scope: m.scope } : {}),
             ...(m.role === 'user' && skillChipRefsOf(m.skills).length > 0
               ? { skills: skillChipRefsOf(m.skills) }
@@ -778,6 +847,7 @@ export function AiPanel({
         settingsRef.current ? localModelCapabilities(settingsRef.current).tools !== false : true,
       skill: composeWithDrive('pdf', '', () => loopRef.current?.messages ?? [], [
         createPdfSkill(deps),
+        inlineQuestions.askQuestionsSkill,
         // the person's skills: use_skill, read_skill_file, propose_skill (app-run tools)
         ...panelUserSkills({
           editor: 'pdf',
@@ -816,11 +886,15 @@ export function AiPanel({
         onToolExecuted: ({ call, execution }) => {
           setPhase('working')
           if (execution.mutated) runMutatedRef.current = true
+          // a question card is kept whole (input and output) so a reopened chat redraws it
+          const question = isQuestionToolActivity(call)
+          const questionInput = question ? questionInputText(call.input) : undefined
           runToolsRef.current.push({
             name: call.name,
             summary: execution.summary,
             isError: execution.isError,
-            output: execution.output?.slice(0, 2000),
+            output: execution.output?.slice(0, question ? QUESTION_TOOL_FIELD_MAX : 2000),
+            ...(questionInput !== undefined ? { input: questionInput } : {}),
           })
           patchLast((last) => {
             const tools = [...(last.tools ?? [])]
@@ -1037,6 +1111,8 @@ export function AiPanel({
     skills.resetConversation()
     skillCards.reset()
     skillTemplates.reset()
+    // question cards belong to the chat: an open one answers skip, all states go
+    inlineQuestions.resetConversation()
   }
 
   /** "New chat": a new project chat when a project is chosen, else the reset as before */
@@ -1080,8 +1156,12 @@ export function AiPanel({
   /** the composer's typed text: the chosen skills ride along */
   const sendTyped = () => {
     const text = prompt.trim()
-    if (!text) return
-    skills.withSkills(text, (skillUse) => send(text, undefined, skillUse))
+    if (!text && attachedMemos.length === 0) return
+    inlineQuestions.supersedeOpen()
+    const memoBlock = buildMemoBatchPromptSection(attachedMemos)
+    const composed = memoBlock ? (text ? `${memoBlock}\n\n${text}` : memoBlock) : text
+    if (attachedMemos.length > 0) setAttachedMemos([])
+    skills.withSkills(composed, (skillUse) => send(composed, undefined, skillUse))
   }
 
   /** Enter while a reply runs: the draft joins the queue above the composer */
@@ -1094,6 +1174,9 @@ export function AiPanel({
     skillsRef.current.consume(skillUse)
     msgQueue.enqueue(text, { skillUse })
     setPrompt('')
+    // a message sent while a card waits closes it: the run goes on without the answer
+    // (and cannot ask again in this run)
+    inlineQuestions.closeOpenCard()
   }
 
   // One-click AI actions from the ribbon / Ask popover; while a run is active the
@@ -1330,7 +1413,7 @@ export function AiPanel({
               key={i}
               className={`ai-msg ai-msg-assistant${entry.isError && !entry.blocked ? ' ai-msg-error' : ''}`}
             >
-              {hasTools && <AiWorkSteps lang={lang} steps={entry.tools!} />}
+              <ReplyToolSteps lang={lang} tools={entry.tools} restored={entry.restored} />
               <SkillUsedNotes tools={entry.tools} />
               {projectPanel.messageParts(entry)}
               {entry.skillProposals?.map((key) => skillCards.render(key))}
@@ -1349,7 +1432,23 @@ export function AiPanel({
               ) : (
                 entry.text && (
                   <div dir="auto">
-                    <Markdown text={entry.text} navs={[pdfNav, fileNav]} />
+                    <AiAssistantBody
+                      lang={lang}
+                      text={entry.text}
+                      navs={[pdfNav, fileNav]}
+                      streaming={entry.streaming}
+                      restored={entry.restored}
+                      questionStatus={inlineQuestions.textCardStates[`m-${i}`]?.status}
+                      questionAnswer={inlineQuestions.textCardStates[`m-${i}`]?.answer}
+                      onQuestionSubmit={(view, answer) => {
+                        inlineQuestions.markTextCard(`m-${i}`, 'submitted', answer)
+                        send(inlineQuestions.formatFollowUp(lang, view, answer))
+                      }}
+                      onQuestionSkip={(view) => {
+                        inlineQuestions.markTextCard(`m-${i}`, 'skipped')
+                        send(inlineQuestions.formatFollowUp(lang, view, { kind: 'skip' }))
+                      }}
+                    />
                   </div>
                 )
               )}
@@ -1378,11 +1477,40 @@ export function AiPanel({
                   isLast={isLast}
                   copyText={showCopy ? entry.text : undefined}
                   usage={entry.usage}
+                  nextSteps={
+                    isLast
+                      ? {
+                          context: {
+                            aiVisible: true,
+                            streaming: Boolean(entry.streaming),
+                            completedNormally: !entry.isError && !entry.blocked,
+                            editorKind: 'pdf',
+                            editedDocument: Boolean(changes),
+                            qualityIssueCount: 0,
+                            usedSkillName: entry.skills?.[0]?.title,
+                            canGenerateOtherDoc: true,
+                            hasSavedPath: Boolean(filePath),
+                          },
+                          onGenerateOtherDoc: openGenerateForCurrentDocument,
+                        }
+                      : undefined
+                  }
                 />
               )}
             </div>
           )
         })}
+        {inlineQuestions.activeToolCard && (
+          <AiQuestionCard
+            key={inlineQuestions.activeToolCard.id}
+            lang={lang}
+            view={inlineQuestions.activeToolCard.view}
+            status={inlineQuestions.activeToolCard.status}
+            answer={inlineQuestions.activeToolCard.answer}
+            onSubmit={inlineQuestions.submitToolCard}
+            onSkip={inlineQuestions.skipToolCard}
+          />
+        )}
         {skillTemplates.notes}
         {/* an MCP tool waiting for the person's yes (user MCP spec 7.4) */}
         <McpPermissionCard lang={lang} />
@@ -1454,7 +1582,9 @@ export function AiPanel({
         )}
         {projectPanel.notices}
         {/* In-progress state: a standalone three-dot row at the end of the stream, kept until done */}
-        {busy && <AiTypingIndicator label={typingLabel} />}
+        {busy && (
+          <AiTypingIndicator label={typingLabel} paused={inlineQuestions.waitingForPerson} />
+        )}
       </div>
 
       <AiScrollToBottom
@@ -1494,54 +1624,78 @@ export function AiPanel({
           value={prompt}
           busy={busy}
           header={
-            hasScopeSelection && (
-              <div className="ai-scope-row">
-                <span className="ai-scope-hint">
-                  <button
-                    className="ai-scope-label"
-                    onClick={() => setScopePreviewOpen((v) => !v)}
-                    aria-expanded={scopePreviewOpen}
-                    data-tip={t('aiScopeSelectionTip')}
-                  >
-                    {scopeLabel(scopeSel!, countWords(scopeSel!.text))}
-                  </button>
-                  <button
-                    className="ai-scope-clear"
-                    onClick={() => {
-                      setScopePreviewOpen(false)
-                      onClearSelection?.()
-                    }}
-                    data-tip={t('aiScopeClearTitle')}
-                    aria-label={t('aiScopeClearTitle')}
-                  >
-                    <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden>
-                      <path
-                        d="M4 4l8 8M12 4l-8 8"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </button>
-                </span>
-                {scopePreviewOpen && (
-                  <div className="ai-scope-preview">
-                    {scopeSel!.text.length > 400
-                      ? `${scopeSel!.text.slice(0, 400)}…`
-                      : scopeSel!.text}
-                    {scopeSel!.followUp && (
-                      <div className="ai-scope-followup" dir="auto">
-                        <strong>{scopeSel!.followUp.heading}</strong>
-                        <br />
-                        {scopeSel!.followUp.answer.length > 400
-                          ? `${scopeSel!.followUp.answer.slice(0, 400)}…`
-                          : scopeSel!.followUp.answer}
+            (hasScopeSelection || attachedMemos.length > 0) && (
+              <>
+                {attachedMemos.length > 0 && (
+                  <div className="ai-review-memo-chips">
+                    {attachedMemos.map((memo) => (
+                      <span key={memo.id} className="ai-review-memo-chip">
+                        <span>
+                          {memo.location} · {memo.excerpt.slice(0, 32)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachedMemos((prev) => prev.filter((m) => m.id !== memo.id))
+                          }
+                          aria-label="Remove memo"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {hasScopeSelection && (
+                  <div className="ai-scope-row">
+                    <span className="ai-scope-hint">
+                      <button
+                        className="ai-scope-label"
+                        onClick={() => setScopePreviewOpen((v) => !v)}
+                        aria-expanded={scopePreviewOpen}
+                        data-tip={t('aiScopeSelectionTip')}
+                      >
+                        {scopeLabel(scopeSel!, countWords(scopeSel!.text))}
+                      </button>
+                      <button
+                        className="ai-scope-clear"
+                        onClick={() => {
+                          setScopePreviewOpen(false)
+                          onClearSelection?.()
+                        }}
+                        data-tip={t('aiScopeClearTitle')}
+                        aria-label={t('aiScopeClearTitle')}
+                      >
+                        <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden>
+                          <path
+                            d="M4 4l8 8M12 4l-8 8"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </button>
+                    </span>
+                    {scopePreviewOpen && (
+                      <div className="ai-scope-preview">
+                        {scopeSel!.text.length > 400
+                          ? `${scopeSel!.text.slice(0, 400)}…`
+                          : scopeSel!.text}
+                        {scopeSel!.followUp && (
+                          <div className="ai-scope-followup" dir="auto">
+                            <strong>{scopeSel!.followUp.heading}</strong>
+                            <br />
+                            {scopeSel!.followUp.answer.length > 400
+                              ? `${scopeSel!.followUp.answer.slice(0, 400)}…`
+                              : scopeSel!.followUp.answer}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
-              </div>
+              </>
             )
           }
           placeholder={t('aiComposerPlaceholder')}
@@ -1552,7 +1706,39 @@ export function AiPanel({
           iconOnly
           lang={lang}
           showSkillButton
-          footerStart={<McpServerButton lang={lang} />}
+          footerStart={
+            <>
+              <AiAttachMenu
+                lang={lang}
+                memoAttach={{
+                  listMemos: async () => {
+                    const count = apiRef.current.pageCount()
+                    const sources: PdfNoteSource[] = []
+                    for (let p = 0; p < count; p++) {
+                      if (apiRef.current.isDeleted(p)) continue
+                      const ann = await apiRef.current.annotationsOn(p).catch(() => null)
+                      if (!ann) continue
+                      for (const th of ann.threads) {
+                        sources.push({
+                          id: th.key,
+                          page: p + 1,
+                          author: th.author || 'Reviewer',
+                          text: th.contents || '',
+                        })
+                      }
+                    }
+                    return pdfNotesToReviewMemos(sources)
+                  },
+                  onAttachMemos: (items) =>
+                    setAttachedMemos((prev) => {
+                      const seen = new Set(prev.map((m) => m.id))
+                      return [...prev, ...items.filter((m) => !seen.has(m.id))]
+                    }),
+                }}
+              />
+              <McpServerButton lang={lang} />
+            </>
+          }
           footerEnd={
             <AiModelPicker
               bridge={MODEL_BRIDGE}

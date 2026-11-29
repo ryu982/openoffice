@@ -65,11 +65,23 @@ describe('page writer system prompt', () => {
     expect(TEMPLATE_DEVICES_EXEMPTION).toContain('only where the style prescribes it')
   })
 
+  it('makes the solid-color rule compatible with native patterns without adding a gradient schema', () => {
+    const prompt = buildPageSystemPrompt({
+      canvasW: 1280,
+      canvasH: 720,
+      templateEffects: ['pattern'],
+    })
+    expect(prompt).toContain('shape.fill = {"kind":"pattern"')
+    expect(prompt).not.toContain('Solid colors only')
+    expect(prompt).not.toContain('Linear gradient:')
+  })
+
   it('the panel builds the prompt with this function and holds no copy of the text', () => {
     const panel = readFileSync(join(__dirname, '../src/renderer/ai/AiPanel.tsx'), 'utf8')
     expect(panel).toContain('buildPageSystemPrompt({')
     // the exemption is asked for only by a request that carries the template flag
     expect(panel).toContain('templateDevices: args.templateDevices === true')
+    expect(panel).toContain('templateEffects: args.templateEffects')
     expect(panel).not.toContain('Anti-AI design rules')
     expect(panel).not.toContain('You are a professional slide visual designer')
   })

@@ -62,6 +62,9 @@ import { HomeKindsField } from './SettingsHomeKinds'
 import { QuickLookField } from './SettingsQuickLook'
 import { SlidesFontsField } from './SettingsSlidesFonts'
 import { ResultStoreField } from './SettingsResultStore'
+import { VersionTimelineStoreField } from './SettingsVersionTimeline'
+import { DiagnosticsPreviewModal, type DiagnosticsPreviewPayload } from './DiagnosticsPreviewModal'
+import { diagnosticsUiText } from './i18n/strings-diagnostics'
 import { useSubscriptionConnection, type SubscriptionConnection } from './subscription-client'
 import { SkillsPane } from './skills/SkillsPane'
 import { useUsableMcpServers } from './mcp/mcp-open-request'
@@ -1905,6 +1908,12 @@ export function SettingsModal({
   // the media area is part of the AI section: a target naming it lights the AI entry
   const navSection = section && navSectionOf(section)
 
+  // a new section starts at its top, not at the scroll offset the last one was left at
+  const paneRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (paneRef.current) paneRef.current.scrollTop = 0
+  }, [navSection])
+
   const defaultAppDesc = (() => {
     if (!defaultApp) return ''
     if (defaultAppFailed) return t('setDefaultAppFailed')
@@ -1954,7 +1963,7 @@ export function SettingsModal({
               </button>
             ))}
           </nav>
-          <div className="set-pane">
+          <div className="set-pane" ref={paneRef}>
             {/* one live view of the two subscription connections for the whole
                 dialog, only once AI is known to be on: AI off starts no subscription check */}
             {choice?.aiFeatures && (
@@ -2239,6 +2248,7 @@ export function SettingsModal({
                 <HomeKindsField off={choice?.off} />
                 <QuickLookField />
                 <ResultStoreField />
+                <VersionTimelineStoreField />
               </>
             )}
             {section === 'skills' && <SkillsPane usableMcpServers={usableMcpServers} />}
@@ -2337,8 +2347,10 @@ export function SettingsModal({
                 />
                 <div className="set-field">
                   <div className="set-field-text">
-                    <label className="set-field-label">{t('setFeedback')}</label>
-                    <div className="set-field-desc">{t('setFeedbackDesc')}</div>
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setFeedback')}</div>
+                      <div className="set-field-desc">{t('setFeedbackDesc')}</div>
+                    </div>
                   </div>
                   <button
                     className="set-btn"
@@ -2347,10 +2359,13 @@ export function SettingsModal({
                     {t('feedbackOpen')}
                   </button>
                 </div>
+                <DiagnosticsExportRow lang={lang} />
                 <div className="set-field">
                   <div className="set-field-text">
-                    <label className="set-field-label">{t('setLicenses')}</label>
-                    <div className="set-field-desc">{t('setLicensesDesc')}</div>
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setLicenses')}</div>
+                      <div className="set-field-desc">{t('setLicensesDesc')}</div>
+                    </div>
                   </div>
                   <button
                     className="set-btn"
@@ -2361,9 +2376,11 @@ export function SettingsModal({
                 </div>
                 <div className="set-field">
                   <div className="set-field-text">
-                    <label className="set-field-label">{t('setRightsContact')}</label>
-                    <div className="set-field-desc">{t('setRightsContactDesc')}</div>
-                    <div className="set-field-value">{PRODUCT_CONTACT_EMAIL}</div>
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setRightsContact')}</div>
+                      <div className="set-field-desc">{t('setRightsContactDesc')}</div>
+                      <div className="set-field-desc set-field-email">{PRODUCT_CONTACT_EMAIL}</div>
+                    </div>
                   </div>
                   <button
                     className="set-btn"
@@ -2374,10 +2391,12 @@ export function SettingsModal({
                 </div>
                 <div className="set-field">
                   <div className="set-field-text">
-                    <div className="set-field-desc">{t('setBasedOn')}</div>
-                    <div className="set-field-desc">{t('setHwpNotice')}</div>
-                    <div className="set-field-desc">{t('setTrademarks')}</div>
-                    <div className="set-field-desc">{t('setDisclaimer')}</div>
+                    <div className="set-field-stack set-legal">
+                      <div className="set-field-desc">{t('setBasedOn')}</div>
+                      <div className="set-field-desc">{t('setHwpNotice')}</div>
+                      <div className="set-field-desc">{t('setTrademarks')}</div>
+                      <div className="set-field-desc">{t('setDisclaimer')}</div>
+                    </div>
                   </div>
                 </div>
               </>
@@ -2401,4 +2420,70 @@ function SubscriptionScope({
 }) {
   const connection = useSubscriptionConnection()
   return <>{children(connection)}</>
+}
+
+declare global {
+  interface Window {
+    aiOfficeDiagnostics?: {
+      preview(): Promise<DiagnosticsPreviewPayload>
+      saveZip(): Promise<{ ok: boolean; cancelled?: boolean }>
+    }
+  }
+}
+
+function DiagnosticsExportRow({ lang }: { readonly lang: Lang }) {
+  const [preview, setPreview] = useState<DiagnosticsPreviewPayload | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  const openPreview = async () => {
+    const api = window.aiOfficeDiagnostics
+    if (!api) return
+    setSaved(false)
+    try {
+      setPreview(await api.preview())
+    } catch {
+      setPreview(null)
+    }
+  }
+
+  const saveZip = async () => {
+    const api = window.aiOfficeDiagnostics
+    if (!api || saving) return
+    setSaving(true)
+    try {
+      const res = await api.saveZip()
+      if (res.ok) {
+        setPreview(null)
+        setSaved(true)
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="set-field" data-testid="diagnostics-export-row">
+        <div className="set-field-text">
+          <label className="set-field-label">
+            {diagnosticsUiText(lang, 'exportDiagnosticsBtn')}
+          </label>
+          {saved && <div className="set-field-desc">{diagnosticsUiText(lang, 'savedNotice')}</div>}
+        </div>
+        <button type="button" className="set-btn" onClick={() => void openPreview()}>
+          {diagnosticsUiText(lang, 'exportDiagnosticsBtn')}
+        </button>
+      </div>
+      {preview && (
+        <DiagnosticsPreviewModal
+          lang={lang}
+          preview={preview}
+          saving={saving}
+          onSave={() => void saveZip()}
+          onClose={() => setPreview(null)}
+        />
+      )}
+    </>
+  )
 }

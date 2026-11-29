@@ -101,6 +101,7 @@ export function createTemplateSelectionState(
   let current: TemplateSelection | null = null
   // Counts the writes started, so a read that began before one cannot put the old value back
   let writes = 0
+  let reads = 0
   const listeners = new Set<() => void>()
 
   const publish = (next: TemplateSelection | null): void => {
@@ -121,9 +122,13 @@ export function createTemplateSelectionState(
 
   /** The main process stores it and answers what it holds afterwards; a failed call changes nothing */
   const write = async (input: TemplateSelectionInput | null): Promise<TemplateSelection | null> => {
-    writes += 1
+    const at = ++writes
     try {
-      publish(await bridge.setTemplateSelection(input))
+      const stored = await bridge.setTemplateSelection(input)
+      if (at !== writes) return current
+      if (input === null || (stored?.kind === input.kind && stored.key === input.key)) {
+        publish(stored)
+      }
     } catch {
       // not remembered: the screen keeps showing what is
     }
@@ -134,6 +139,7 @@ export function createTemplateSelectionState(
     current: () => current,
     refresh: async () => {
       const at = writes
+      const read = ++reads
       let stored: TemplateSelection | null
       try {
         stored = await bridge.getTemplateSelection()
@@ -141,7 +147,7 @@ export function createTemplateSelectionState(
       } catch {
         stored = null
       }
-      if (at === writes) publish(stored)
+      if (at === writes && read === reads) publish(stored)
       return current
     },
     select: async (kind, key) => {
@@ -177,16 +183,16 @@ export function createTemplateSelectionState(
  * The state of this window's document. The preload is looked up at call time,
  * and a call it does not have (a stale preload) reads as no selection.
  */
-export const templateSelectionState: TemplateSelectionState = createTemplateSelectionState({
-  getTemplateSelection: async () => window.slidesApi.getTemplateSelection(),
-  setTemplateSelection: async (selection) => window.slidesApi.setTemplateSelection(selection),
-  loadStyleTemplate: async (name) => window.slidesApi.loadStyleTemplate(name),
-})
+export function createWindowTemplateSelectionState(): TemplateSelectionState {
+  return createTemplateSelectionState({
+    getTemplateSelection: async () => window.slidesApi.getTemplateSelection(),
+    setTemplateSelection: async (selection) => window.slidesApi.setTemplateSelection(selection),
+    loadStyleTemplate: async (name) => window.slidesApi.loadStyleTemplate(name),
+  })
+}
 
 /** The current selection for a component; re-renders when it changes */
-export function useTemplateSelection(
-  state: TemplateSelectionState = templateSelectionState,
-): TemplateSelection | null {
+export function useTemplateSelection(state: TemplateSelectionState): TemplateSelection | null {
   return useSyncExternalStore(state.subscribe, state.current, state.current)
 }
 

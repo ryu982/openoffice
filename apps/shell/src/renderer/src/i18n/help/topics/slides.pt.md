@@ -56,6 +56,8 @@ O menu depende de onde clicou com o botão direito:
 - Continue a ajustar com o painel de IA depois disso.
 - Clique direito numa seleção de texto ou num elemento imagem/vídeo/áudio ▸ **Ocultar a seleção da IA** tira-o da vista do modelo (detalhes no capítulo do painel de IA); um slide com conteúdo oculto pula a checagem automática por captura.
 
+- Abra **Modelo** no assistente de IA para procurar pelo nome ou filtrar por finalidade. Veja a capa, o conteúdo e a tabela ou o diagrama e escolha **Usar este estilo** para os próximos slides gerados pela IA.
+
 ## Apresentar e exportar
 
 - **Exportar como PDF**: rasterização página a página numa janela oculta, com progresso e um fiscalizador de tempo para apresentações grandes.

@@ -56,6 +56,8 @@ The menu follows where you right-click:
 - Keep adjusting with the AI panel afterwards.
 - Right-click a text selection or a picture/video/audio element ▸ **Hide the selection from AI** to keep it out of the model's eyes (details in the AI panel chapter); a slide with hidden content skips the automatic screenshot check.
 
+- Open **Template** in the AI assistant to search by name or filter by purpose. Preview the cover, body, and table or diagram, then choose **Use this style** for the next slides the AI generates.
+
 ## Present and export
 
 - **Export to PDF**: page-by-page rasterization in a hidden window, with progress and a timeout watchdog for big decks.

@@ -21,6 +21,13 @@ import {
   countCollector,
 } from './char-count.mjs'
 import { documentStats, engineChars, engineLength, engineSlice } from './document-info.mjs'
+import {
+  MARK_PREFIXES,
+  findRangeMarks,
+  isAppMarkName,
+  isAppTocHyperlinkField,
+  readDocSetting,
+} from './doc-marks.mjs'
 import { installDialogTheme } from './dialog-theme.mjs'
 import {
   BORDER_LINES,
@@ -74,6 +81,63 @@ import {
   whenPcFontsSettled,
 } from './pc-fonts.mjs'
 import { printSvgForThisPc, screenFonts } from './print-fonts.mjs'
+import { findMatches, replaceFindMatches, revealFindMatch } from './find.mjs'
+import {
+  changeOutlineLevel,
+  moveOutlineSection,
+  readOutline,
+  writeDocOutlineMap,
+} from './outline.mjs'
+import {
+  detectLegacyToc,
+  findTocRange,
+  insertTocBlock,
+  listTocRanges,
+  readTocMeta,
+  refreshTocBlock,
+  registerTocHelpers,
+} from './toc.mjs'
+import {
+  INDEX_BLOCK_SETTING_KEY,
+  addIndexMark,
+  addIndexMarksAll,
+  buildIndexBlock,
+  listIndexMarks,
+  refreshIndexBlock,
+  removeIndexMark,
+  removeIndexMarksByTerm,
+} from './index-marks.mjs'
+import {
+  MACRO_RECORDING_EVENT,
+  installBibliographyMenu,
+  installMacroMenu,
+  installWorkpaneMenu,
+} from './workpane-menu.mjs'
+import { validateMacroSyntax } from './macro-interpreter.mjs'
+import { executeMacroTransaction } from './macro-host.mjs'
+import {
+  createMacroRecorder,
+  getActiveMacroRecorder,
+  setActiveMacroRecorder,
+  setAssignedMacroSlots,
+} from './macro-recorder.mjs'
+import { installTocIndexMenu } from './toc-dialogs.mjs'
+import { buildSubmissionCopy, defaultStalenessRegistry } from './staleness.mjs'
+import {
+  BIB_SETTING_KEY,
+  auditCitations,
+  detectBibliographyManualEdits,
+  detectUnmarkedBibliography,
+  findPatternCitations,
+  getDocumentCitationStyle,
+  insertBibliographyBlock,
+  insertCitation,
+  listCitationMarks,
+  refreshBibliographyBlock,
+  rewriteCitationKeys,
+  setDocumentCitationStyle,
+  switchCitationStyle,
+} from './citations.mjs'
 
 export const AGENT_PLUGIN_ID = 'ieum-agent'
 
@@ -157,6 +221,14 @@ const MAX_BOX_CHOICE_CHARS = 40
 const FLOATING_KINDS = new Set(['image', 'picture', 'shape', 'group', 'ole', 'textbox'])
 /** The command this plugin registers with the editor to move its caret to a place. */
 const REVEAL_COMMAND = 'ext:ieum-reveal'
+/** The command this plugin registers to reveal and select a workpane Find match (including notes). */
+const REVEAL_FIND_COMMAND = 'ext:ieum-reveal-find'
+/** The command this plugin registers to read the current caret paragraph (sec, para). */
+const CARET_POSITION_COMMAND = 'ext:ieum-caret-position'
+/** The command this plugin registers to select a multi-paragraph range (e.g. detected legacy TOC). */
+const HIGHLIGHT_RANGE_COMMAND = 'ext:ieum-highlight-range'
+/** Changes triggered from the user's workpane UI: recorded as foreign edits, not AI changes. */
+const WORKPANE_CHANGES = new Set(['workpane-replace', 'outline-style-map'])
 /**
  * The event the File menu items this plugin adds fire on the editor's window, with the
  * command as its detail: the app hears it and saves or prints the way Ctrl+S and Ctrl+P do.
@@ -172,6 +244,7 @@ const FILE_MENU = [
   { command: 'open', id: 'ext:ieum-open', shortcut: 'Ctrl+O' },
   { command: 'save', id: 'ext:ieum-save', shortcut: 'Ctrl+S' },
   { command: 'saveAs', id: 'ext:ieum-save-as', shortcut: 'Ctrl+Shift+S' },
+  { command: 'saveSubmission', id: 'ext:ieum-save-submission' },
   { command: 'importPdf', id: 'ext:ieum-import-pdf' },
   { command: 'pdf', id: 'ext:ieum-export-pdf' },
   { command: 'preview', id: 'ext:ieum-preview' },
@@ -732,6 +805,35 @@ function showPlace(services, place) {
   if (Number.isInteger(place.length) && place.length > 0) {
     cursor.setAnchor()
     cursor.moveTo({ ...start, charOffset: offset + place.length })
+  }
+  if (input.updateCaret) input.updateCaret()
+  return true
+}
+
+/**
+ * Select a body paragraph span from `(sec, startPara, 0)` through `(sec, endPara, endOffset)`
+ * so the user sees a multi-paragraph block (such as a detected legacy TOC) highlighted on page.
+ */
+function showParaRange(services, range) {
+  const input = services && services.getInputHandler ? services.getInputHandler() : null
+  const cursor = input ? input.cursor : null
+  if (
+    !cursor ||
+    !range ||
+    !Number.isInteger(range.sec) ||
+    !Number.isInteger(range.startPara) ||
+    !Number.isInteger(range.endPara)
+  ) {
+    return false
+  }
+  const endOffset = Number.isInteger(range.endOffset) && range.endOffset >= 0 ? range.endOffset : 0
+  const startPos = { sectionIndex: range.sec, paragraphIndex: range.startPara, charOffset: 0 }
+  const endPos = { sectionIndex: range.sec, paragraphIndex: range.endPara, charOffset: endOffset }
+  cursor.clearSelection()
+  cursor.moveTo(startPos)
+  if (range.endPara > range.startPara || endOffset > 0) {
+    cursor.setAnchor()
+    cursor.moveTo(endPos)
   }
   if (input.updateCaret) input.updateCaret()
   return true
@@ -1693,39 +1795,429 @@ function containerOf(doc, hit) {
 }
 
 /**
+ * The body-level app-owned bookmarks of `doc` (table-of-contents, index, citation, setting marks).
+ * These are document metadata rather than content objects, so edits that add, shift, or
+ * remove paragraphs carrying them are not blocked by the object guard.
+ *
+ * Bookmarks inside table cells or headers/footers are reported by `doc.getBookmarks()` with
+ * outer body coordinates and inner control indices; filtering against `doc.getControls()`
+ * (`list === 0 && ctrlId === 'bokm'`) prevents them from exempting unrelated outer body controls.
+ */
+function appMarkBookmarksOf(doc) {
+  if (typeof doc.getBookmarks !== 'function') return []
+  try {
+    const raw = parse(doc.getBookmarks())
+    if (!Array.isArray(raw)) return []
+    const appMarks = raw.filter((mark) => isAppMarkName(mark?.name))
+    if (appMarks.length === 0 || typeof doc.getControls !== 'function') return appMarks
+    const controls = parse(doc.getControls())
+    if (!Array.isArray(controls)) return appMarks
+    const bodyBokms = new Map()
+    for (const ctrl of controls) {
+      if (ctrl && ctrl.list === 0 && ctrl.ctrlId === 'bokm') {
+        if (Number.isInteger(ctrl.para) && Number.isInteger(ctrl.controlIndex)) {
+          bodyBokms.set(`${ctrl.para}:${ctrl.controlIndex}`, ctrl)
+        }
+      }
+    }
+    const secCount = typeof doc.getSectionCount === 'function' ? doc.getSectionCount() : 0
+    const bases = [0]
+    const bySlot = new Map()
+    for (const mark of appMarks) {
+      const sec = mark.sec ?? mark.sectionIndex ?? 0
+      const para = mark.para ?? mark.paraIndex ?? 0
+      const ctrlIdx = mark.ctrlIdx ?? mark.controlIndex
+      if (
+        !Number.isInteger(sec) ||
+        !Number.isInteger(para) ||
+        !Number.isInteger(ctrlIdx) ||
+        sec < 0 ||
+        sec >= secCount ||
+        para < 0 ||
+        para >= doc.getParagraphCount(sec)
+      ) {
+        continue
+      }
+      while (bases.length <= sec) {
+        bases.push(bases[bases.length - 1] + doc.getParagraphCount(bases.length - 1))
+      }
+      const flatPara = bases[sec] + para
+      const slotKey = `${flatPara}:${ctrlIdx}`
+      const ctrl = bodyBokms.get(slotKey)
+      if (!ctrl) continue
+      let bucket = bySlot.get(slotKey)
+      if (!bucket) {
+        bucket = { flatPara, ctrl, candidates: [] }
+        bySlot.set(slotKey, bucket)
+      }
+      bucket.candidates.push(mark)
+    }
+    const verified = []
+    for (const { flatPara, ctrl, candidates } of bySlot.values()) {
+      if (candidates.length === 1) {
+        verified.push(candidates[0])
+        continue
+      }
+      let exact = null
+      if (Number.isInteger(ctrl.pos) && typeof doc.getCharIndexAtStreamPos === 'function') {
+        try {
+          const at = parse(doc.getCharIndexAtStreamPos(0, flatPara, ctrl.pos))
+          if (at && Number.isInteger(at.charIndex)) {
+            exact = candidates.find((c) => (c.charPos ?? c.charOffset) === at.charIndex) ?? null
+          }
+        } catch {
+          // ignore stream-pos lookup failures
+        }
+      }
+      verified.push(exact ?? candidates[0])
+    }
+    return verified
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Control keys (`${globalPara}:${controlIndex}`) for app-owned bookmarks in `doc`,
+ * matching the flat paragraph numbering of `doc.getControls()` (`list === 0`).
+ */
+function appMarkControlKeys(doc) {
+  const marks = appMarkBookmarksOf(doc)
+  if (marks.length === 0) return new Set()
+  const bases = [0]
+  const keys = new Set()
+  for (const mark of marks) {
+    const sec = mark.sec ?? mark.sectionIndex ?? 0
+    const para = mark.para ?? mark.paraIndex ?? 0
+    const ctrlIdx = mark.ctrlIdx ?? mark.controlIndex
+    if (!Number.isInteger(sec) || !Number.isInteger(para) || !Number.isInteger(ctrlIdx)) continue
+    while (bases.length <= sec) {
+      bases.push(bases[bases.length - 1] + doc.getParagraphCount(bases.length - 1))
+    }
+    keys.add(`${bases[sec] + para}:${ctrlIdx}`)
+  }
+  return keys
+}
+
+/** Control indices of app-owned bookmarks inside body paragraph `(sec, para)`. */
+function appMarkIndicesIn(doc, sec, para) {
+  const indices = new Set()
+  for (const mark of appMarkBookmarksOf(doc)) {
+    const mSec = mark.sec ?? mark.sectionIndex ?? 0
+    const mPara = mark.para ?? mark.paraIndex ?? 0
+    const ctrlIdx = mark.ctrlIdx ?? mark.controlIndex
+    if (mSec === sec && mPara === para && Number.isInteger(ctrlIdx)) indices.add(ctrlIdx)
+  }
+  return indices
+}
+
+/** App-owned TOC hyperlink fields targeting a heading bookmark (`제목:...`). */
+function appTocHyperlinkFieldsOf(doc) {
+  if (typeof doc.getFieldList !== 'function') return []
+  try {
+    const all = parse(doc.getFieldList())
+    return Array.isArray(all) ? all.filter(isAppTocHyperlinkField) : []
+  } catch {
+    return []
+  }
+}
+
+/** Readable label for an app-owned TOC hyperlink field (e.g. `TOC link -> 제목:서론`). */
+function appTocHyperlinkLabelOf(field) {
+  const raw = typeof field?.command === 'string' ? field.command : ''
+  let target = ''
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (ch === '\\' && i + 1 < raw.length) {
+      target += raw[i + 1]
+      i += 1
+      continue
+    }
+    if (ch === ';') break
+    target += ch
+  }
+  const clean = target.startsWith('?') || target.startsWith('#') ? target.slice(1) : target
+  return clean ? `TOC link -> ${clean}` : 'TOC link'
+}
+
+/** Snapshot of all app-owned mark labels (bookmarks + TOC links) in `doc`. */
+function appMarkLabelsOf(doc) {
+  const labels = []
+  for (const mark of appMarkBookmarksOf(doc)) {
+    if (typeof mark?.name === 'string' && mark.name.length > 0) labels.push(mark.name)
+  }
+  for (const field of appTocHyperlinkFieldsOf(doc)) {
+    labels.push(appTocHyperlinkLabelOf(field))
+  }
+  return labels
+}
+
+/** Multiset difference: labels present in `before` that are no longer present in `after`. */
+function diffRemovedLabels(before, after) {
+  if (before.length === 0) return []
+  const remaining = new Map()
+  for (const label of after) {
+    remaining.set(label, (remaining.get(label) ?? 0) + 1)
+  }
+  const removed = []
+  for (const label of before) {
+    const count = remaining.get(label) ?? 0
+    if (count > 0) {
+      remaining.set(label, count - 1)
+    } else {
+      removed.push(label)
+    }
+  }
+  return removed
+}
+
+/**
+ * Control keys (`${list}:${para}:${controlIndex}`) for unnamed controls belonging to
+ * app-owned TOC hyperlinks (`제목:...`), matched by raw stream position when available.
+ */
+function appTocHyperlinkControlKeys(doc, preloadedControls = null) {
+  const links = appTocHyperlinkFieldsOf(doc)
+  if (links.length === 0) return new Set()
+  const controls = preloadedControls ?? parse(doc.getControls())
+  const unnamed = controls.filter((control) => control.ctrlId === '' && control.ctrlCh === 0)
+  const used = new Set()
+  const keys = new Set()
+  for (const link of links) {
+    let index = -1
+    if (Number.isInteger(link.startPos)) {
+      index = unnamed.findIndex(
+        (control, at) =>
+          !used.has(at) &&
+          Number.isInteger(link.listId) &&
+          control.list === link.listId &&
+          control.para === link.paraInList &&
+          control.pos + 8 === link.startPos,
+      )
+    }
+    if (index < 0) {
+      index = unnamed.findIndex(
+        (control, at) =>
+          !used.has(at) &&
+          Number.isInteger(link.listId) &&
+          control.list === link.listId &&
+          control.para === link.paraInList,
+      )
+    }
+    if (index < 0) continue
+    used.add(index)
+    const matched = unnamed[index]
+    keys.add(`${matched.list}:${matched.para}:${matched.controlIndex}`)
+  }
+  return keys
+}
+
+/** Control indices of app-owned TOC hyperlinks inside body paragraph `(sec, para)`. */
+function appTocHyperlinkIndicesIn(doc, sec, para) {
+  const links = appTocHyperlinkFieldsOf(doc).filter(
+    (link) =>
+      link.listId === 0 && link.location?.sectionIndex === sec && link.location?.paraIndex === para,
+  )
+  if (links.length === 0) return new Set()
+  const unnamed = bodyControlsOf(doc, sec, para).filter(
+    (control) => control.ctrlId === '' && control.ctrlCh === 0,
+  )
+  const used = new Set()
+  const indices = new Set()
+  for (const link of links) {
+    let idx = -1
+    if (Number.isInteger(link.startPos)) {
+      idx = unnamed.findIndex((control, at) => !used.has(at) && control.pos + 8 === link.startPos)
+    }
+    if (idx < 0) {
+      idx = unnamed.findIndex((_, at) => !used.has(at))
+    }
+    if (idx < 0) continue
+    used.add(idx)
+    indices.add(unnamed[idx].controlIndex)
+  }
+  return indices
+}
+
+/**
  * What an edit must leave alone: the objects of the document and the field values. An edit
  * that fills cells names the fields it sets itself (`ignore`, by field id); the value of a
  * named cell is its text, so those are not watched then either.
  */
 function objectsOf(doc, ignore = null) {
   // memos are fields of their own but are watched by the memo guard: their text is the
-  // anchor text, which changes whenever that text is edited. The engine also lists each
-  // memo among the paragraph's controls, so those controls are left out of the count.
+  // anchor text, which changes whenever that text is edited. App-owned TOC hyperlinks
+  // targeting heading bookmarks are metadata links too. The engine lists each among the
+  // paragraph's controls, so those controls are left out of the count.
   const all = parse(doc.getFieldList())
-  const fields = all.filter((field) => field.fieldType !== 'memo')
+  const fields = all.filter((field) => field.fieldType !== 'memo' && !isAppTocHyperlinkField(field))
   const watched = ignore
     ? fields.filter((field) => field.cellField !== true && !ignore.has(field.fieldId))
     : fields
   const controls = parse(doc.getControls())
   const unnamed = controls.filter((control) => control.ctrlId === '' && control.ctrlCh === 0)
   const used = new Set()
-  let memoControls = 0
-  for (const memo of all.filter((field) => field.fieldType === 'memo')) {
-    const index = unnamed.findIndex(
-      (control, at) =>
-        !used.has(at) &&
-        Number.isInteger(memo.listId) &&
-        control.list === memo.listId &&
-        control.para === memo.paraInList,
-    )
+  let exemptUnnamedControls = 0
+  for (const field of all.filter(
+    (entry) => entry.fieldType === 'memo' || isAppTocHyperlinkField(entry),
+  )) {
+    let index = -1
+    if (Number.isInteger(field.startPos)) {
+      index = unnamed.findIndex(
+        (control, at) =>
+          !used.has(at) &&
+          Number.isInteger(field.listId) &&
+          control.list === field.listId &&
+          control.para === field.paraInList &&
+          control.pos + 8 === field.startPos,
+      )
+    }
+    if (index < 0) {
+      index = unnamed.findIndex(
+        (control, at) =>
+          !used.has(at) &&
+          Number.isInteger(field.listId) &&
+          control.list === field.listId &&
+          control.para === field.paraInList,
+      )
+    }
     if (index < 0) continue
     used.add(index)
-    memoControls += 1
+    exemptUnnamedControls += 1
+  }
+  // App-owned metadata bookmarks are not content objects and may come or go with edits.
+  const appMarks = appMarkControlKeys(doc)
+  let appMarkControls = 0
+  if (appMarks.size > 0) {
+    for (const control of controls) {
+      if (
+        control.ctrlId === 'bokm' &&
+        control.list === 0 &&
+        appMarks.has(`${control.para}:${control.controlIndex}`)
+      ) {
+        appMarkControls += 1
+      }
+    }
   }
   return {
-    controls: controls.length - memoControls,
+    controls: controls.length - exemptUnnamedControls - appMarkControls,
     fields: JSON.stringify(watched.map((field) => field.value ?? '')),
   }
+}
+
+/** Section-level layout controls added or removed when multi-column index sections split or merge. */
+const SECTION_LAYOUT_CONTROLS = new Set(['secd', 'cold', 'pgnp', 'head', 'foot'])
+
+/** Count section-level layout controls (`secd`, `cold`, `pgnp`, `head`, `foot`) in `doc`. */
+function sectionLayoutControlCount(doc) {
+  let count = 0
+  for (const control of parse(doc.getControls())) {
+    if (SECTION_LAYOUT_CONTROLS.has(control.ctrlId)) count += 1
+  }
+  return count
+}
+
+/** Count footnote (`fn`) and endnote (`en`) controls in `doc`. */
+function noteControlCount(doc) {
+  let count = 0
+  for (const control of parse(doc.getControls())) {
+    if (control.ctrlId === 'fn' || control.ctrlId === 'en') count += 1
+  }
+  return count
+}
+
+/**
+ * Count top-level tables owned by marked TOC ranges, a session-made legacy TOC table
+ * (matched strictly via `made`), and a marked table-layout index block.
+ * Each owned block contributes at most 1 table so any extra user table inside the range
+ * stays protected and triggers a rollback if deleted.
+ */
+function ownedTocIndexTableCount(doc, made) {
+  const { tables } = tablesOf(doc)
+  const topTables = tables.filter((t) => t.path.length === 1)
+  let owned = 0
+
+  for (const range of listTocRanges(doc)) {
+    if (range.start.sec !== range.end.sec) continue
+    const meta = readTocMeta(doc, range.kind)
+    const inRange = topTables.filter(
+      (t) => t.sec === range.start.sec && t.para >= range.start.para && t.para <= range.end.para,
+    )
+    const layoutIsTable =
+      meta?.layout === 'table' || (meta == null && inRange.some((t) => t.cols === 2))
+    if (layoutIsTable && inRange.length > 0) {
+      owned += 1
+    }
+  }
+
+  if (Array.isArray(made) && made.length > 0) {
+    const legacy = detectLegacyToc(doc, { made })
+    if (legacy && legacy.source === 'table') {
+      owned += 1
+    }
+  }
+
+  const indexRange = findRangeMarks(doc, [MARK_PREFIXES.indexBlock]).ranges[0]
+  if (indexRange && indexRange.start.sec === indexRange.end.sec) {
+    const saved = readDocSetting(doc, INDEX_BLOCK_SETTING_KEY)
+    if (saved?.layout === 'table') {
+      const hasTableInRange = topTables.some(
+        (t) =>
+          t.sec === indexRange.start.sec &&
+          t.para >= indexRange.start.para &&
+          t.para <= indexRange.end.para,
+      )
+      if (hasTableInRange) owned += 1
+    }
+  }
+
+  return owned
+}
+
+/**
+ * Snapshot all non-owned content objects, notes, and non-TOC fields in `doc` so TOC/index
+ * mutations never silently drop footnotes, endnotes, pictures, shapes, equations, user
+ * tables, or form/hyperlink fields.
+ */
+function tocIndexObjectsOf(doc, { allowSectionLayoutDelta = false, made = null } = {}) {
+  const base = objectsOf(doc)
+  const secDelta = allowSectionLayoutDelta ? sectionLayoutControlCount(doc) : 0
+  const ownedTables = ownedTocIndexTableCount(doc, made)
+  return {
+    controls: base.controls - secDelta - ownedTables,
+    fields: base.fields,
+    notes: noteControlCount(doc),
+  }
+}
+
+/**
+ * Snapshot all non-app-mark content objects, notes, and non-TOC fields in `doc` so
+ * citation and bibliography mutations never silently drop footnotes, endnotes, pictures,
+ * shapes, equations, tables, user bookmarks, or form/hyperlink fields.
+ */
+function citationObjectsOf(doc) {
+  const base = objectsOf(doc)
+  return {
+    controls: base.controls,
+    fields: base.fields,
+    notes: noteControlCount(doc),
+  }
+}
+
+/** Read the squashed heading-column rows of a newly written table-layout TOC for `contentsMade`. */
+function madeRowsForTocResult(doc, res) {
+  if (!res?.ok || res.layout !== 'table' || !res.range) return null
+  const { tables } = tablesOf(doc)
+  const table = tables.find(
+    (t) =>
+      t.sec === res.range.sec &&
+      t.path.length === 1 &&
+      t.cols === 2 &&
+      t.para >= res.range.startPara &&
+      t.para <= res.range.endPara,
+  )
+  if (!table) return null
+  const rows = headingColumnOf(doc, table)
+  return rows && rows.length > 0 ? rows : null
 }
 
 /** Pictures among the drawn objects the engine names `gso`, as it names them. */
@@ -1744,7 +2236,7 @@ function bodyControlsOf(doc, sec, para) {
 /**
  * Whether body paragraph `para` of section `sec` holds an object drawn before character
  * `end`: a field (a click-here field shows its guide there), a table, a picture or any other
- * control but those that set up the page and the memos, which take no room in the line.
+ * control but those that set up the page, app marks, app TOC links, and memos, which take no room in the line.
  */
 function bodyObjectBefore(doc, sec, para, end) {
   const positions = parse(doc.getControlTextPositions(sec, para))
@@ -1753,10 +2245,14 @@ function bodyObjectBefore(doc, sec, para, end) {
     bodyControlsOf(doc, sec, para).map((control) => [control.controlIndex, control.ctrlId]),
   )
   const besideMemos = memoFreeObjectPositions(doc, sec, para)
+  const appMarks = appMarkIndicesIn(doc, sec, para)
+  const tocLinks = appTocHyperlinkIndicesIn(doc, sec, para)
   return positions.some(
     (at, index) =>
       at < end &&
       !PAGE_CONTROLS.has(kinds.get(index)) &&
+      !appMarks.has(index) &&
+      !tocLinks.has(index) &&
       (kinds.get(index) !== '' || besideMemos.includes(at)),
   )
 }
@@ -1772,8 +2268,9 @@ function holdsObjectOutOfLine(doc, sec, para) {
 }
 
 /**
- * The places of the controls of a body paragraph, without the memos: a memo is a field
- * that the memo guard watches, not an object that a paragraph edit must step around.
+ * The places of the controls of a body paragraph, without memos, app-owned bookmarks, or
+ * app-owned TOC hyperlinks: memos are watched by the memo guard and app marks/TOC links
+ * are metadata, not content objects.
  */
 function memoFreeObjectPositions(doc, sec, para) {
   const positions = parse(doc.getControlTextPositions(sec, para))
@@ -1783,7 +2280,11 @@ function memoFreeObjectPositions(doc, sec, para) {
     )
     .map((entry) => entry.startCharIdx)
     .filter((offset) => Number.isInteger(offset))
-  return positions.filter((position) => !starts.includes(position))
+  const appMarks = appMarkIndicesIn(doc, sec, para)
+  const tocLinks = appTocHyperlinkIndicesIn(doc, sec, para)
+  return positions.filter(
+    (position, index) => !starts.includes(position) && !appMarks.has(index) && !tocLinks.has(index),
+  )
 }
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
@@ -1796,6 +2297,13 @@ const MAX_FONT_NAME = 64
 const FONT_LANGUAGES = 7
 /** Paragraph indents, margins and spacing come to the engine at twice their HWPUNIT, 100 to a point. */
 const PARA_UNITS_PER_PT = 200
+/**
+ * Points as the paragraph unit, always an even number: the lowest bit of the stored value marks
+ * its unit, and an odd one counts characters of the base style (rhwp #7816, as Hancom Hangul
+ * reads it), so a margin of 1999 sits at 66.6 pt, not 10. The paragraph dialog writes even
+ * values only.
+ */
+const paraUnitsOf = (points) => 2 * Math.round((points * PARA_UNITS_PER_PT) / 2)
 /** What a paragraph's indent, margins and spacing may be set to, in points. */
 const PARA_LENGTHS = {
   indent: { min: -100, max: 100, key: 'indent' },
@@ -1975,7 +2483,7 @@ function formatOf(format, allowParagraph) {
       const mark = name === 'indent' ? `, or "${HANG_BY_MARK}"` : ''
       throw fail('BAD_ARGUMENT', `${name} must be ${min} to ${max} points${mark}`)
     }
-    paragraph[key] = Math.round(points * PARA_UNITS_PER_PT)
+    paragraph[key] = paraUnitsOf(points)
   }
   if (given('list')) {
     if (!LIST_KINDS.includes(format.list)) {
@@ -2475,7 +2983,7 @@ function hangByMarks(doc, items, styleId = null, existed = true) {
     common = measured.reduce((best, entry) =>
       alike(entry.width) > alike(best.width) ? entry : best,
     ).width
-    const indent = -Math.round(common * PARA_UNITS_PER_PT)
+    const indent = -paraUnitsOf(common)
     const unreached = shapesOutOfReach(doc)
     if (existed && unreached > 0) outcome.unreachedShapes = unreached
     outcome.kept = keepingIndents([...left, ...nestedTableItems(doc)], () => {
@@ -2486,7 +2994,7 @@ function hangByMarks(doc, items, styleId = null, existed = true) {
   }
   for (const { box, k, width } of measured) {
     if (common !== null && Math.abs(width - common) <= SAME_MARK_PT) continue
-    box.formatParagraph(k, JSON.stringify({ indent: -Math.round(width * PARA_UNITS_PER_PT) }))
+    box.formatParagraph(k, JSON.stringify({ indent: -paraUnitsOf(width) }))
     if (styleId !== null) outcome.apart += 1
   }
   return { ...outcome, hung: measured.length }
@@ -4327,9 +4835,16 @@ function holdsContentObject(doc, sec, para) {
   if (memoFreeObjectPositions(doc, sec, para).length === 0) return false
   if (sec !== 0) return true
   try {
-    return parse(doc.getControls()).some(
+    const controls = parse(doc.getControls())
+    const appMarks = appMarkControlKeys(doc)
+    const tocLinks = appTocHyperlinkControlKeys(doc, controls)
+    return controls.some(
       (control) =>
-        control.list === 0 && control.para === para && !PAGE_CONTROLS.has(control.ctrlId),
+        control.list === 0 &&
+        control.para === para &&
+        !PAGE_CONTROLS.has(control.ctrlId) &&
+        !(control.ctrlId === 'bokm' && appMarks.has(`${control.para}:${control.controlIndex}`)) &&
+        !tocLinks.has(`${control.list}:${control.para}:${control.controlIndex}`),
     )
   } catch {
     return true
@@ -5151,6 +5666,79 @@ function pageMapOf(doc) {
       .filter(([, on]) => on.length > 1)
       .map(([table, on]) => ({ table, from: on[0], to: on.at(-1) })),
     past,
+    hangs: hangsOf(doc),
+  }
+}
+
+/** Most paragraphs read_page_layout names in each list of hangsOf. */
+const HANG_LIST_MAX = 10
+/**
+ * A hang this close to the width of its mark, in points, is set right: marks are measured to
+ * a tenth of a point, and a hang written by indent "mark" is rounded to the stored unit.
+ */
+const HANG_SLACK_PT = 0.6
+/** Typed spaces at the start of a line that set it in: two half-width ones, or a full-width one. */
+const TYPED_INDENT = /^(?: {2,}|\u3000+)\S/
+
+/**
+ * Where the later lines of the body paragraphs start, as an official document needs them
+ * (행정업무운영 편람: a second line starts under the first letter of the item's words):
+ * `off`, the paragraphs that start with a mark (1., 가., □, ○, -) and run over two lines or
+ * more, aligned left or justified, whose later lines do not start under the words after the
+ * mark, with how far in they start now and how wide the mark is with its space, in points;
+ * `spaced`, the paragraphs set in with typed spaces. Each list names HANG_LIST_MAX at most and
+ * counts the rest in `offMore` and `spacedMore`. Body paragraphs only; table cells are left
+ * out. Reads only.
+ */
+function hangsOf(doc) {
+  const candidates = []
+  const spaced = []
+  let spacedCount = 0
+  for (let sec = 0; sec < doc.getSectionCount(); sec++) {
+    for (let para = 0; para < doc.getParagraphCount(sec); para++) {
+      let text
+      try {
+        const length = doc.getParagraphLength(sec, para)
+        if (length <= 0) continue
+        text = doc.getTextRange(sec, para, 0, length).replace(CONTROL_HEAD, '')
+      } catch {
+        continue
+      }
+      if (!text.trim()) continue
+      if (TYPED_INDENT.test(text)) {
+        spacedCount += 1
+        if (spaced.length < HANG_LIST_MAX) spaced.push({ text: paragraphText(doc, sec, para) })
+        continue
+      }
+      if (markLengthOf(text) === 0) continue
+      const box = containerOf(doc, { sec, para })
+      try {
+        if (box.line(para, 0).lineCount < 2) continue
+      } catch {
+        continue
+      }
+      candidates.push([box, para, null, sec])
+    }
+  }
+  const off = []
+  let offCount = 0
+  if (candidates.length > 0) {
+    const { measured } = measureHangs(candidates)
+    const secOf = new Map(candidates.map(([box, , , sec]) => [box, sec]))
+    for (const { box, k, width } of measured) {
+      const hang = 0 - ptOfPx(Number(box.props(k).indent) || 0)
+      if (Math.abs(hang - width) <= HANG_SLACK_PT) continue
+      offCount += 1
+      if (off.length < HANG_LIST_MAX) {
+        off.push({ text: paragraphText(doc, secOf.get(box), k), hangPt: hang, markPt: width })
+      }
+    }
+  }
+  return {
+    off,
+    ...(offCount > off.length ? { offMore: offCount - off.length } : {}),
+    spaced,
+    ...(spacedCount > spaced.length ? { spacedMore: spacedCount - spaced.length } : {}),
   }
 }
 
@@ -6490,11 +7078,6 @@ function writeNote(doc, at, prefix, lines) {
 
 const noteSummary = (note) => ({ kind: note.kind, number: note.number })
 
-/** Most entries one table of contents takes. */
-const MAX_TOC_ENTRIES = 100
-const MAX_TOC_LEVEL = 3
-/** Longest heading a table of contents shows. */
-const MAX_TOC_TEXT = 120
 /** How far a heading is indented, per level below the first. */
 const TOC_INDENT_PT = 14
 /** Width of the page-number column; the heading column takes the rest of the text width. */
@@ -6503,9 +7086,6 @@ const TOC_PAGE_COLUMN_PT = 45
 const TOC_CELL_STYLE = 'border:none;padding:1.41pt 5.1pt'
 /** Room a heading cell keeps free: its margins, and a little for a font wider than guessed. */
 const TOC_CELL_SLACK_PT = 24
-/** How much of a heading is looked up when the page numbers are written again. */
-const TOC_KEY_CHARS = 40
-const PAGE_NUMBER = /^\s*(\d+)\s*$/
 
 /** The text of a body paragraph. */
 const bodyText = (doc, sec, k) => {
@@ -6513,17 +7093,8 @@ const bodyText = (doc, sec, k) => {
   return length > 0 ? doc.getTextRange(sec, k, 0, length) : ''
 }
 
-/** The page number a reader sees for a body paragraph (the section may number its pages its own way). */
-function pageNumberOf(doc, sec, para) {
-  const at = parse(doc.getPageOfPosition(sec, para))
-  if (!at.ok || !Number.isInteger(at.page))
-    throw fail('ENGINE', 'could not find the page of a heading')
-  const info = parse(doc.getPageInfo(at.page))
-  return Number.isInteger(info.pageNumber) ? info.pageNumber : at.page + 1
-}
-
 /** The width of the text of a section's page, in points. */
-function textWidthPt(doc, sec) {
+export function textWidthPt(doc, sec) {
   const page = parse(doc.getPageDef(sec))
   const width = (page.landscape ? page.height : page.width) - page.marginLeft - page.marginRight
   return Math.max(100, Math.round((width - (page.marginGutter ?? 0)) / 100))
@@ -6685,7 +7256,7 @@ function columnsWhereLaid(doc, sec, para) {
  * The width one column of a section takes in the engine's units, not rounded to points:
  * a tab stop at the right edge must not stand past it.
  */
-function columnWidthUnits(doc, sec) {
+export function columnWidthUnits(doc, sec) {
   const page = parse(doc.getPageDef(sec))
   const text =
     (page.landscape ? page.height : page.width) -
@@ -6982,27 +7553,13 @@ function overflowingRowsOf(measured, cells) {
   return [...rows].sort((a, b) => a - b)
 }
 
-function checkTocEntries(entries) {
-  if (!Array.isArray(entries) || entries.length === 0 || entries.length > MAX_TOC_ENTRIES) {
-    throw fail('BAD_ARGUMENT', `entries must list 1 to ${MAX_TOC_ENTRIES} headings`)
-  }
-  for (const entry of entries) {
-    if (!entry || typeof entry.find !== 'string' || entry.find.length === 0) {
-      throw fail('BAD_ARGUMENT', 'each entry needs the text of its heading')
-    }
-    if (!Number.isInteger(entry.level) || entry.level < 1 || entry.level > MAX_TOC_LEVEL) {
-      throw fail('BAD_ARGUMENT', `each entry needs a level from 1 to ${MAX_TOC_LEVEL}`)
-    }
-  }
-}
-
 /**
  * A table of contents as a table the engine pastes: a row per heading, the heading in the
  * first column (indented by level), its page number right-aligned in the second. No lines:
  * it reads as a list. Not lines with a right tab, as Hangul makes them: rhwp writes a new
  * tab without the width Hangul keeps in it, and Hangul then shows the tab as nothing.
  */
-function tocHtml(rows, widthPt) {
+export function tocHtml(rows, widthPt) {
   const textOf = ({ font }) =>
     [
       font.family ? `font-family:${font.family};mso-fareast-font-family:${font.family}` : '',
@@ -7032,7 +7589,7 @@ const tocLevelStyle = (level) => `차례 ${level}`
  * Else in the body font (bodyFontOf), indented per level, the title in bold body text.
  * `levels` maps a level to its style id (null without), font and indent.
  */
-function tocLookOf(doc, entries) {
+export function tocLookOf(doc, entries) {
   const used = [...new Set(entries.map((entry) => entry.level))]
   const ids = used.map((level) => styleIdOf(doc, tocLevelStyle(level)))
   const styled = ids.every((id) => id !== null)
@@ -7112,7 +7669,7 @@ function lineAbove(doc, tables, sec, para) {
  * (its number and the line of text right above it), or Hangul's own contents under a 차례 or
  * 목차 line, whose first line with text ends in a tab and a page number.
  */
-function contentsOf(doc, made) {
+export function contentsOf(doc, made) {
   if (made.length > 0) {
     const { tables } = tablesOf(doc)
     for (let i = 0; i < tables.length; i++) {
@@ -7153,7 +7710,7 @@ const emsOf = (ch) => (ch.codePointAt(0) > 0x2e7f ? 1 : 0.55)
  * another, and the two then also count different pages. Headings are short; a whole
  * paragraph taken for one is not, and is cut.
  */
-function oneLine(text, look, widthPt) {
+export function oneLine(text, look, widthPt) {
   const room = (widthPt - TOC_PAGE_COLUMN_PT - look.indentPt - TOC_CELL_SLACK_PT) / look.font.points
   let used = 0
   let out = ''
@@ -7167,14 +7724,6 @@ function oneLine(text, look, widthPt) {
 
 /** The cell at a row and column of a table (zero-based), as gridOf lists it. */
 const cellOf = (grid, row, col) => grid.find((cell) => cell.row === row && cell.col === col)
-
-/** Replace the text of the first paragraph of a cell. */
-function setCellText(doc, table, cell, value) {
-  const box = cellBox(doc, table, cell)
-  const length = box.length(0)
-  if (length > 0) box.deleteText(0, length)
-  box.insert(0, value)
-}
 
 // ---- tab widths ----
 
@@ -7502,7 +8051,7 @@ let memoProbeTimer = null
  * do so): with the widths measured on this screen on, pages could break differently. They
  * are put back afterwards.
  */
-function withPortableWidths(doc, fn) {
+export function withPortableWidths(doc, fn) {
   const measured = doc.canvasMetricsActive?.() ?? false
   if (measured) doc.selectCanvasMetrics(false)
   try {
@@ -7564,6 +8113,20 @@ export const agentPlugin = {
     // can be opened on a document the panel never touched.
     installDialogTheme()
 
+    // Wire shared TOC layout/formatting helpers without creating an ESM import cycle.
+    const tocHelpers = {
+      contentsOf,
+      tocLookOf,
+      tocHtml,
+      withPortableWidths,
+      textWidthPt,
+      columnWidthUnits,
+      oneLine,
+      tablesOf,
+    }
+    registerTocHelpers(tocHelpers)
+    let tocAppStyleMap = undefined
+
     // the unsaved state as the editor sets it, in the same task as the edit: the app's close
     // prompt reads its copy of this, and a key typed just before closing must be in it
     host.events.on('document-dirty-changed', (change) => {
@@ -7580,14 +8143,14 @@ export const agentPlugin = {
     let revision = 0
     // the contents insertToc made in this document: the heading rows each wrote, squashed.
     // The document keeps no mark of them, so another document opened here starts with none.
-    let contentsMade = []
+    const contentsMade = []
     // the head tables across the columns as the last change left them, by control, each with
     // the key of what they were drawn from (headTablesOf), and the revision they are of
     let headsKnown = new Map()
     let headsRevision = -1
     host.events.on('document-swapped', () => {
       revision += 1
-      contentsMade = []
+      contentsMade.length = 0
     })
     // the text is read for every request; it only changes when the document does
     let text = null
@@ -8194,6 +8757,133 @@ export const agentPlugin = {
       // registered by an earlier activation of this plugin, or a host without commands
     }
 
+    let shownFind = { ok: false }
+    try {
+      host.automation.registerCommand({
+        id: REVEAL_FIND_COMMAND,
+        label: 'Show a find match',
+        execute: (services, match) => {
+          try {
+            shownFind = revealFindMatch(services, match)
+          } catch {
+            shownFind = { ok: false }
+          }
+        },
+      })
+    } catch {
+      // registered by an earlier activation of this plugin, or a host without commands
+    }
+
+    let caretNow = null
+    let caretDetailNow = null
+    let caretReadRan = false
+    try {
+      host.automation.registerCommand({
+        id: CARET_POSITION_COMMAND,
+        label: 'Read the caret paragraph',
+        execute: (services) => {
+          caretReadRan = true
+          try {
+            const input = services && services.getInputHandler ? services.getInputHandler() : null
+            const cursor = input ? input.cursor : null
+            if (
+              cursor &&
+              typeof cursor.isInHeaderFooter === 'function' &&
+              cursor.isInHeaderFooter()
+            ) {
+              caretNow = null
+              caretDetailNow = { inHeaderFooter: true }
+              return
+            }
+            if (cursor && typeof cursor.isInFootnote === 'function' && cursor.isInFootnote()) {
+              caretNow = null
+              caretDetailNow = {
+                inNote: true,
+                ...(Number.isInteger(cursor.fnSectionIdx) ? { sec: cursor.fnSectionIdx } : {}),
+                ...(Number.isInteger(cursor.fnParaIdx) ? { para: cursor.fnParaIdx } : {}),
+                ...(Number.isInteger(cursor.fnControlIdx)
+                  ? { noteControl: cursor.fnControlIdx }
+                  : {}),
+                ...(Number.isInteger(cursor.fnInnerParaIdx)
+                  ? { notePara: cursor.fnInnerParaIdx }
+                  : {}),
+                ...(Number.isInteger(cursor.fnCharOffset) ? { offset: cursor.fnCharOffset } : {}),
+              }
+              return
+            }
+            const pos = cursor && cursor.getPosition ? cursor.getPosition() : null
+            const at = endOf(pos)
+            caretNow = at ? { sec: at.sec, para: at.para } : null
+            if (!pos) {
+              caretDetailNow = null
+            } else if (
+              pos.inHeaderFooter === true ||
+              pos.isHeader === true ||
+              pos.isFooter === true ||
+              pos.isHeaderFooter === true ||
+              pos.inNote === true ||
+              pos.inFootnote === true ||
+              pos.inEndnote === true
+            ) {
+              const noteSec = pos.sec ?? pos.sectionIndex
+              const noteParaHost = pos.para ?? pos.paraIndex
+              const noteCtrl = pos.noteControl ?? pos.controlIndex
+              const noteInner = pos.notePara ?? pos.noteParaIndex
+              const noteOff = pos.offset ?? pos.charOffset
+              caretDetailNow = {
+                inHeaderFooter:
+                  pos.inHeaderFooter === true ||
+                  pos.isHeader === true ||
+                  pos.isFooter === true ||
+                  pos.isHeaderFooter === true,
+                inNote: pos.inNote === true || pos.inFootnote === true || pos.inEndnote === true,
+                ...(pos.inEndnote === true ? { inEndnote: true } : {}),
+                ...(Number.isInteger(noteSec) ? { sec: noteSec } : {}),
+                ...(Number.isInteger(noteParaHost) ? { para: noteParaHost } : {}),
+                ...(Number.isInteger(noteCtrl) ? { noteControl: noteCtrl } : {}),
+                ...(Number.isInteger(noteInner) ? { notePara: noteInner } : {}),
+                ...(Number.isInteger(noteOff) ? { offset: noteOff } : {}),
+              }
+            } else if (at) {
+              caretDetailNow = {
+                sec: at.sec,
+                para: at.para,
+                offset: at.offset,
+                ...(at.textBox ? { inTextBox: true } : {}),
+                ...(Array.isArray(at.path) && at.path.length > 0
+                  ? { inTable: !at.textBox, cellPath: at.path }
+                  : {}),
+              }
+            } else {
+              caretDetailNow = { inHeaderFooter: true }
+            }
+          } catch {
+            caretNow = null
+            caretDetailNow = null
+          }
+        },
+      })
+    } catch {
+      // registered by an earlier activation of this plugin, or a host without commands
+    }
+
+    let rangeHighlighted = false
+    try {
+      host.automation.registerCommand({
+        id: HIGHLIGHT_RANGE_COMMAND,
+        label: 'Highlight a paragraph range',
+        execute: (services, range) => {
+          try {
+            rangeHighlighted = showParaRange(services, range)
+          } catch {
+            rangeHighlighted = false
+          }
+        },
+      })
+    } catch {
+      // registered by an earlier activation of this plugin, or a host without commands
+    }
+
     // what the selection command saw, and the selection this plugin made itself by showing
     // a change: that one is not something the user picked
     let picked = null
@@ -8526,6 +9216,8 @@ export const agentPlugin = {
       const approvedMemos = Array.isArray(options?.approvedMemoIds)
         ? new Set(options.approvedMemoIds)
         : null
+      const isWorkpaneUserEdit = WORKPANE_CHANGES.has(label) || options?.foreign === true
+      const trackAppMarks = !isWorkpaneUserEdit && !MEMO_CHANGES.has(label)
       own = true
       // not left to the editor's event alone: a stale text would send the model after
       // words that are no longer there
@@ -8541,15 +9233,47 @@ export const agentPlugin = {
             const marked = marks
             const before = paragraphCounts(doc, marked)
             const watched = MEMO_CHANGES.has(label) || allowMemoRemoval ? null : memoEntriesOf(doc)
+            const appMarksBefore = trackAppMarks ? appMarkLabelsOf(doc) : null
             const known = headsBefore(doc)
             const changed = fn(doc)
             const { heads, taller } = settleHeads(doc, known)
             const result = options?.settled ? options.settled(changed, heads) : changed
             if (watched && watched.length > 0) {
-              const left = new Set(memoEntriesOf(doc).map((entry) => entry.id))
-              const gone = watched.filter(
+              const afterMemos = memoEntriesOf(doc)
+              const left = new Set(afterMemos.map((entry) => entry.id))
+              let gone = watched.filter(
                 (entry) => !left.has(entry.id) && !(approvedMemos && approvedMemos.has(entry.id)),
               )
+              if (gone.length > 0 && options?.matchMovedMemos === true) {
+                const watchedIds = new Set(watched.map((entry) => entry.id))
+                const memoKeyOf = (entry) =>
+                  JSON.stringify([
+                    entry.author ?? '',
+                    entry.text ?? '',
+                    entry.date ?? '',
+                    entry.place ?? '',
+                    entry.startCharIdx ?? -1,
+                    entry.endCharIdx ?? -1,
+                    entry.parentId != null,
+                  ])
+                const freshCounts = new Map()
+                for (const entry of afterMemos) {
+                  if (watchedIds.has(entry.id)) continue
+                  const key = memoKeyOf(entry)
+                  freshCounts.set(key, (freshCounts.get(key) ?? 0) + 1)
+                }
+                const trulyGone = []
+                for (const entry of gone) {
+                  const key = memoKeyOf(entry)
+                  const count = freshCounts.get(key) ?? 0
+                  if (count > 0) {
+                    freshCounts.set(key, count - 1)
+                  } else {
+                    trulyGone.push(entry)
+                  }
+                }
+                gone = trulyGone
+              }
               if (gone.length > 0) {
                 const failure = fail(
                   'MEMO_REMOVAL_REQUIRES_APPROVAL',
@@ -8559,11 +9283,20 @@ export const agentPlugin = {
                 throw failure
               }
             }
+            const removedAppMarks =
+              appMarksBefore && appMarksBefore.length > 0 && result?.ok === true
+                ? diffRemovedLabels(appMarksBefore, appMarkLabelsOf(doc))
+                : []
+            const finalResult =
+              result?.ok === true && (taller.length > 0 || removedAppMarks.length > 0)
+                ? {
+                    ...result,
+                    ...(taller.length > 0 ? { tallerRows: taller } : {}),
+                    ...(removedAppMarks.length > 0 ? { removedAppMarks } : {}),
+                  }
+                : result
             return {
-              result:
-                taller.length > 0 && result?.ok === true
-                  ? { ...result, tallerRows: taller }
-                  : result,
+              result: finalResult,
               before,
               after: paragraphCounts(doc, marked),
               heads,
@@ -8585,10 +9318,20 @@ export const agentPlugin = {
         }
         headsKnown = done.heads
         headsRevision = revision
-        noteChange(label, done.result, done.before, done.after)
-        // a memo the user added, changed or removed in the panel is the user's own edit: an
-        // AI run's undo must not take it back in place of the run's changes
-        if (MEMO_CHANGES.has(label)) foreign += 1
+        if (isWorkpaneUserEdit) {
+          if (marks.length > 0) {
+            setMarks([])
+            refreshMarks()
+          }
+          syncMemos({ notify: label === 'workpane-replace' })
+          refreshMemoAnchors()
+          foreign += 1
+        } else {
+          noteChange(label, done.result, done.before, done.after)
+          // a memo the user added, changed or removed in the panel is the user's own edit: an
+          // AI run's undo must not take it back in place of the run's changes
+          if (MEMO_CHANGES.has(label)) foreign += 1
+        }
         if (
           done.result &&
           typeof done.result === 'object' &&
@@ -8633,12 +9376,27 @@ export const agentPlugin = {
      * header set before any text). Text added at the end of such a document goes into that
      * paragraph, as typing would, instead of leaving it in front as an empty first line.
      */
-    const isEmptyDocument = (doc, box) =>
-      !box.inTable &&
-      doc.getSectionCount() === 1 &&
-      doc.getParagraphCount(0) === 1 &&
-      box.length(box.index) === 0 &&
-      parse(doc.getControls()).every((control) => PAGE_CONTROLS.has(control.ctrlId))
+    const isEmptyDocument = (doc, box) => {
+      if (
+        box.inTable ||
+        doc.getSectionCount() !== 1 ||
+        doc.getParagraphCount(0) !== 1 ||
+        box.length(box.index) !== 0
+      ) {
+        return false
+      }
+      const controls = parse(doc.getControls())
+      const appMarks = appMarkControlKeys(doc)
+      const tocLinks = appTocHyperlinkControlKeys(doc, controls)
+      return controls.every(
+        (control) =>
+          PAGE_CONTROLS.has(control.ctrlId) ||
+          (control.ctrlId === 'bokm' &&
+            control.list === 0 &&
+            appMarks.has(`${control.para}:${control.controlIndex}`)) ||
+          tocLinks.has(`${control.list}:${control.para}:${control.controlIndex}`),
+      )
+    }
 
     /** Make an empty paragraph after paragraph `k` of `box`; its index is k + 1. */
     const openAfter = (box, k, plain) => {
@@ -8716,7 +9474,13 @@ export const agentPlugin = {
      */
     const keepingObjects = (edit) => {
       const mustKeep = (before, after) => {
-        if (before.controls === after.controls && before.fields === after.fields) return
+        if (
+          before.controls === after.controls &&
+          before.fields === after.fields &&
+          (before.notes === undefined || before.notes === after.notes)
+        ) {
+          return
+        }
         throw fail('HAS_OBJECTS', 'the change would remove an object of the document')
       }
       try {
@@ -8741,6 +9505,82 @@ export const agentPlugin = {
         pictures ??= picturesOf(doc)
         return pictures
       })
+
+    /** Read detailed caret placement from the live editor, or undefined if the editor has no command handler. */
+    const readCurrentCaretDetail = () => {
+      caretReadRan = false
+      caretDetailNow = null
+      try {
+        host.automation.execute(CARET_POSITION_COMMAND)
+      } catch {
+        return undefined
+      }
+      return caretReadRan ? caretDetailNow : undefined
+    }
+
+    /** Whether a caret detail snapshot points directly to a body paragraph (not table, text box, header/footer, or note). */
+    const isBodyCaretDetail = (detail) =>
+      Boolean(
+        detail &&
+        typeof detail === 'object' &&
+        !detail.inHeaderFooter &&
+        !detail.inNote &&
+        !detail.inTable &&
+        !detail.inTextBox &&
+        !(Array.isArray(detail.cellPath) && detail.cellPath.length > 0) &&
+        !detail.path &&
+        Number.isInteger(detail.sec) &&
+        Number.isInteger(detail.para) &&
+        Number.isInteger(detail.offset),
+      )
+
+    /** Select and scroll a body paragraph span `(sec, startPara..endPara)` in the editor. */
+    const highlightParagraphRange = (range) => {
+      if (!range || !Number.isInteger(range.sec) || !Number.isInteger(range.startPara)) {
+        return false
+      }
+      const endPara = Number.isInteger(range.endPara) ? range.endPara : range.startPara
+      let endOffset = 0
+      let startOffset = 0
+      try {
+        host.read((doc) => {
+          if (typeof doc.getParagraphLength === 'function') {
+            startOffset = doc.getParagraphLength(range.sec, range.startPara)
+            endOffset = doc.getParagraphLength(range.sec, endPara)
+          }
+        })
+      } catch {
+        endOffset = 0
+        startOffset = 0
+      }
+      rangeHighlighted = false
+      try {
+        host.automation.execute(HIGHLIGHT_RANGE_COMMAND, {
+          sec: range.sec,
+          startPara: range.startPara,
+          endPara,
+          endOffset,
+        })
+      } catch {
+        rangeHighlighted = false
+      }
+      if (rangeHighlighted) return true
+      return api.reveal({
+        sec: range.sec,
+        para: range.startPara,
+        offset: 0,
+        length: Math.max(0, startOffset),
+      }).ok
+    }
+
+    /** Build transaction options for citation & bibliography edits without bypassing memo protection by default. */
+    const citationTxOptions = (options) => {
+      const tx = { foreign: options?.foreign === true }
+      if (options?.allowMemoRemoval !== undefined) tx.allowMemoRemoval = options.allowMemoRemoval
+      if (options?.memoPolicy !== undefined) tx.memoPolicy = options.memoPolicy
+      if (options?.approvedMemoIds !== undefined) tx.approvedMemoIds = options.approvedMemoIds
+      return tx
+    }
 
     const api = {
       foreignChanges: () => foreign,
@@ -12436,244 +13276,662 @@ export const agentPlugin = {
         )
       }),
 
+      /** List all paired `차례:` TOC range marks in the document. */
+      listTocRanges: guarded(() => host.read((doc) => listTocRanges(doc))),
+
+      /** Detect an unmarked legacy or externally created table of contents. */
+      detectLegacyToc: guarded((options) =>
+        host.read((doc) => detectLegacyToc(doc, { ...options, made: contentsMade })),
+      ),
+
       /**
-       * Add a table of contents next to the paragraph `anchor` occurs in (or at the end): a
-       * title line when `title` is given, then a table with a row per heading and its page
-       * number. A heading is named by text it contains (`find`, with `occurrence` when
-       * that text occurs more than once) and shown as its whole paragraph; headings are body
-       * paragraphs. The page numbers are those with the table of contents in place.
+       * Insert a marked table of contents (`body`, `table`, `figure`, or `equation`)
+       * in `'dotted-tab'` or `'table'` layout, placed by 0-based `(sec, para)` or by
+       * `(anchor, occurrence, where)`. Defaults to an AI-undoable edit (`foreign: false`);
+       * UI dialogs pass `{ foreign: true, allowMemoRemoval: true }`.
        */
-      insertToc: guarded((anchor, occurrence, where, title, entries, options) => {
-        checkWhere(where)
-        checkTocEntries(entries)
-        if (title !== null && title !== undefined) checkReplacement(title)
-        const titled = typeof title === 'string' && title.trim() !== ''
-        const headingsOf = (doc) =>
-          entries.map((entry) => {
-            const hits = searchAll(doc, entry.find)
-            const picked = pickHit(hits, entry.occurrence ?? null)
-            const reason = !picked.hit
-              ? picked.reason
-              : !isReplaceable(picked.hit) || cellPathOf(picked.hit)
-                ? 'unsupported_place'
-                : null
-            const hit = reason ? null : picked.hit
-            const text = hit ? bodyText(doc, hit.sec, hit.para) : ''
-            return { entry, hits, hit, text, reason }
-          })
-        const refusal = host.read((doc) => {
-          const located = locate(doc, anchor, occurrence, where)
-          if (located.refusal) return located.refusal
-          if (located.box.inTable) return { ok: false, reason: 'in_table', count: 1 }
-          const there = contentsOf(doc, contentsMade)
-          if (there) return { ok: false, reason: 'toc_exists', count: 1, ...there }
-          const missing = headingsOf(doc).find((heading) => heading.reason)
-          if (!missing) return null
+      insertToc: guarded((params, changeOptions) => {
+        if (!params || typeof params !== 'object' || Array.isArray(params)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
+        }
+        if (params.title !== undefined && params.title !== null) checkReplacement(params.title)
+        if (params.where !== undefined && params.where !== null) checkWhere(params.where)
+
+        const hasCoords = params.sec !== undefined || params.para !== undefined
+        const hasAnchor = params.anchor !== undefined || params.where !== undefined
+        if (hasCoords && hasAnchor) {
           return {
             ok: false,
-            reason: 'no_heading',
-            heading: missing.entry.find,
-            why: missing.reason,
-            count: missing.hits.length,
-            ...(missing.reason === 'ambiguous' ? { matches: listMatches(doc, missing.hits) } : {}),
+            reason: 'invalid_options',
+            error: 'Specify either (sec, para) or (anchor, where), not both',
           }
-        })
-        if (refusal) return refusal
-        let written = null
-        const result = keepingObjects((mustKeep) =>
-          change(
-            'insert-toc',
-            (doc) => {
-              const { box, plain } = locate(doc, anchor, occurrence, where)
-              if (!box || box.inTable) throw fail('CHANGED', 'the document changed mid-call')
-              const before = objectsOf(doc)
-              const { sec } = box.place(box.index, 0)
-              const headings = headingsOf(doc)
-              if (headings.some((heading) => !heading.hit)) {
-                throw fail('CHANGED', 'the document changed mid-call')
-              }
-              const look = tocLookOf(doc, entries)
-              const width = textWidthPt(doc, sec)
-              const rows = headings.map(({ entry, text }) => {
-                const level = look.levels.get(entry.level)
-                return {
-                  text: oneLine(clip(text.replace(/\s+/g, ' ').trim(), MAX_TOC_TEXT), level, width),
-                  look: level,
-                  page: 0,
-                }
-              })
-              let first = box.index
-              if (where === 'before') box.splitStart(first)
-              else {
-                openAfter(box, first, plain)
-                first += 1
-              }
-              let holder = first
-              if (titled) {
-                const text = title.trim()
-                box.insert(first, text)
-                // the title is split off the anchor, often a heading: it takes its own look
-                box.applyStyle(first, look.title.style)
-                const { font, bold, color } = look.title
-                const { chars } = resolveFormat(
-                  doc,
-                  formatOf(
-                    {
-                      ...(font.family ? { font: font.family } : {}),
-                      size: font.points,
-                      bold,
-                      ...(HEX_COLOR.test(color ?? '') ? { color } : {}),
-                    },
-                    false,
-                  ),
-                )
-                box.formatChars(first, 0, box.length(first), chars)
-                openAfter(box, first, false)
-                holder = first + 1
-              }
-              box.applyStyle(holder, styleIdOf(doc, BODY_STYLE) ?? 0)
-              box.pasteHtml(holder, tocHtml(rows, width))
-              const { tables } = tablesOf(doc)
-              const number =
-                tables.findIndex(
-                  (candidate) =>
-                    candidate.sec === sec &&
-                    candidate.para === holder &&
-                    candidate.path.length === 1,
-                ) + 1
-              const table = tables[number - 1]
-              if (!table) throw fail('ENGINE', 'the table of contents could not be made')
-              // the pages as they are now: every paragraph from the first new one moved down
-              const added = holder - first + 1
-              const grid = gridOf(doc, table)
-              const control = table.path[0].controlIndex
-              const pages = headings.map(({ entry, hit }, index) => {
-                const para = hit.sec === sec && hit.para >= first ? hit.para + added : hit.para
-                const page = pageNumberOf(doc, hit.sec, para)
-                const cell = cellOf(grid, index, 1)
-                if (!cell) throw fail('ENGINE', 'the table of contents came out in another shape')
-                setCellText(doc, table, cell.cell, String(page))
-                const { style } = look.levels.get(entry.level)
-                if (style !== null) {
-                  for (const col of [0, 1]) {
-                    expectOk(
-                      doc.applyCellStyle(
-                        sec,
-                        holder,
-                        control,
-                        cellOf(grid, index, col).cell,
-                        0,
-                        style,
-                      ),
-                      'style the table of contents',
-                    )
+        }
+
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? { ...changeOptions, foreign: true }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+        let pendingMadeRows = null
+
+        try {
+          const out = keepingObjects((mustKeep) =>
+            change(
+              'insert-toc',
+              (doc) => {
+                pendingMadeRows = null
+                const before = tocIndexObjectsOf(doc, {
+                  allowSectionLayoutDelta: false,
+                  made: contentsMade,
+                })
+                const kind = params.kind ?? 'body'
+                const existing = findTocRange(doc, kind)
+                let replacingRange = null
+                if (existing && params.replaceExisting === true) {
+                  replacingRange = {
+                    sec: existing.start.sec,
+                    startPara: existing.start.para,
+                    endPara: existing.end.para,
+                  }
+                } else if (!existing && kind === 'body' && params.replaceLegacy === true) {
+                  const legacy = detectLegacyToc(doc, { made: contentsMade })
+                  if (legacy) {
+                    replacingRange = {
+                      sec: legacy.sec,
+                      startPara: legacy.startPara,
+                      endPara: legacy.endPara,
+                    }
                   }
                 }
-                return page
-              })
-              if (titled) {
-                expectOk(
-                  doc.applyParaFormat(sec, first, JSON.stringify({ alignment: 'center' })),
-                  'center the title',
+
+                let place
+                let appendedTailSec = null
+                if (hasCoords) {
+                  place = { sec: params.sec ?? 0, para: params.para ?? 0 }
+                } else if (hasAnchor) {
+                  const where = params.where ?? (params.anchor !== undefined ? 'after' : 'end')
+                  const located = locate(doc, params.anchor, params.occurrence ?? null, where)
+                  if (located.refusal) {
+                    refused = located.refusal
+                    throw abort
+                  }
+                  if (located.box.inTable) {
+                    refused = { ok: false, reason: 'in_table', count: 1 }
+                    throw abort
+                  }
+                  const sec = located.box.place(located.box.index, 0).sec
+                  const paraCount = doc.getParagraphCount(sec)
+                  if (where === 'before') {
+                    place = { sec, para: located.box.index }
+                  } else {
+                    const afterPara = where === 'end' ? paraCount : located.box.index + 1
+                    if (afterPara < paraCount) {
+                      place = { sec, para: afterPara }
+                    } else if (replacingRange) {
+                      place = { sec, para: paraCount - 1 }
+                    } else {
+                      const lastPara = paraCount - 1
+                      expectOk(
+                        doc.splitParagraph(sec, lastPara, doc.getParagraphLength(sec, lastPara)),
+                        'append paragraph for table of contents',
+                      )
+                      doc.applyStyle(sec, lastPara + 1, styleIdOf(doc, BODY_STYLE) ?? 0)
+                      place = { sec, para: lastPara + 1 }
+                      appendedTailSec = sec
+                    }
+                  }
+                } else {
+                  place = { sec: 0, para: 0 }
+                }
+
+                const res = insertTocBlock(doc, place, {
+                  kind,
+                  ...(params.layout !== undefined ? { layout: params.layout } : {}),
+                  ...(params.maxLevel !== undefined ? { maxLevel: params.maxLevel } : {}),
+                  ...(params.links !== undefined ? { links: params.links } : {}),
+                  ...(params.title !== undefined ? { title: params.title } : {}),
+                  ...(params.appStyleMap !== undefined ? { appStyleMap: params.appStyleMap } : {}),
+                  ...(params.replaceLegacy !== undefined
+                    ? { replaceLegacy: params.replaceLegacy }
+                    : {}),
+                  ...(params.replaceExisting !== undefined
+                    ? { replaceExisting: params.replaceExisting }
+                    : {}),
+                  made: contentsMade,
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+
+                if (appendedTailSec !== null) {
+                  const tailPara = doc.getParagraphCount(appendedTailSec) - 1
+                  if (
+                    tailPara > res.range.endPara &&
+                    doc.getParagraphLength(appendedTailSec, tailPara) === 0
+                  ) {
+                    doc.deleteParagraph(appendedTailSec, tailPara)
+                  }
+                }
+
+                mustKeep(
+                  before,
+                  tocIndexObjectsOf(doc, {
+                    allowSectionLayoutDelta: false,
+                    made: contentsMade,
+                  }),
                 )
-              }
-              const after = objectsOf(doc)
-              // the table is an object of its own; nothing that was there may be gone
-              mustKeep(before, { ...after, controls: Math.min(after.controls, before.controls) })
-              written = rows.map((row) => squash(row.text))
-              return {
-                ok: true,
-                count: entries.length,
-                pages,
-                table: number,
-                tables: tables.length,
-                place: { sec, para: first, offset: 0, length: titled ? title.trim().length : 0 },
-              }
-            },
-            options,
-          ),
-        )
-        if (result.ok && written) contentsMade.push(written)
-        return result
+
+                pendingMadeRows = madeRowsForTocResult(doc, res)
+
+                if (res.layout === 'table') {
+                  const { tables } = tablesOf(doc)
+                  const tableNum =
+                    tables.findIndex(
+                      (t) =>
+                        t.sec === res.range.sec &&
+                        t.path.length === 1 &&
+                        t.para >= res.range.startPara &&
+                        t.para <= res.range.endPara,
+                    ) + 1
+                  if (tableNum > 0) {
+                    return { ...res, table: tableNum, tables: tables.length }
+                  }
+                }
+                return res
+              },
+              txOptions,
+            ),
+          )
+          if (out?.ok && pendingMadeRows) {
+            contentsMade.push(pendingMadeRows)
+          }
+          return out
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
       }),
 
       /**
-       * Write the page numbers of a table of contents again: the two-column table in the
-       * paragraph after the one `title` occurs in. Each row's heading is looked up by its
-       * text in the body; a row whose heading is gone, or whose second cell is not a page
-       * number, is left alone.
+       * Refresh an existing marked table of contents in place (or replace a detected legacy
+       * TOC when `replaceLegacy: true`). Refuses without mutating when manual edits are
+       * detected unless `allowOverwriteManual: true`.
        */
-      refreshToc: guarded((title, occurrence, options) => {
-        const find = (doc) => {
-          const located = locate(doc, title, occurrence, 'after')
-          if (located.refusal) return { refusal: located.refusal }
-          if (located.box.inTable) return { refusal: { ok: false, reason: 'in_table', count: 1 } }
-          const { sec } = located.box.place(located.box.index, 0)
-          const table = tablesOf(doc).tables.find(
-            (candidate) =>
-              candidate.sec === sec &&
-              candidate.para === located.box.index + 1 &&
-              candidate.path.length === 1 &&
-              candidate.cols === 2,
-          )
-          return table ? { table } : { refusal: { ok: false, reason: 'no_toc', count: 0 } }
+      refreshToc: guarded((params, changeOptions) => {
+        const opts = params ?? {}
+        if (typeof opts !== 'object' || Array.isArray(opts)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
         }
-        const refusal = host.read((doc) => find(doc).refusal ?? null)
-        if (refusal) return refusal
-        return keepingObjects((mustKeep) =>
-          change(
-            'refresh-toc',
-            (doc) => {
-              const { table } = find(doc)
-              if (!table) throw fail('CHANGED', 'the document changed mid-call')
-              const before = objectsOf(doc)
-              const grid = gridOf(doc, table)
-              let rows = 0
-              let changed = 0
-              const missing = []
-              for (let row = 0; row < table.rows; row++) {
-                const headingCell = cellOf(grid, row, 0)
-                const pageCell = cellOf(grid, row, 1)
-                if (!headingCell || !pageCell) continue
-                const shown = PAGE_NUMBER.exec(
-                  paragraphsOf(cellBox(doc, table, pageCell.cell)).join(''),
-                )
-                if (!shown) continue
-                rows += 1
-                const heading = paragraphsOf(cellBox(doc, table, headingCell.cell))
-                  .join(' ')
-                  .trim()
-                // looked up by the start of its text (a long one was cut short in the table); a
-                // body paragraph that starts with it is preferred to a mention elsewhere
-                const key = heading.replace(/…$/, '').slice(0, TOC_KEY_CHARS)
-                const body = key
-                  ? searchAll(doc, key).filter((hit) => !cellPathOf(hit) && isReplaceable(hit))
-                  : []
-                const hit =
-                  body.find((candidate) =>
-                    bodyText(doc, candidate.sec, candidate.para).trim().startsWith(key),
-                  ) ?? body[0]
-                if (!hit) {
-                  missing.push(heading)
-                  continue
+        if (opts.title !== undefined && opts.title !== null) checkReplacement(opts.title)
+
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? { ...changeOptions, foreign: true }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+        let pendingMadeRows = null
+
+        try {
+          const out = keepingObjects((mustKeep) =>
+            change(
+              'refresh-toc',
+              (doc) => {
+                pendingMadeRows = null
+                const before = tocIndexObjectsOf(doc, {
+                  allowSectionLayoutDelta: false,
+                  made: contentsMade,
+                })
+                const kind = opts.kind ?? 'body'
+
+                const res = refreshTocBlock(doc, {
+                  kind,
+                  ...(opts.layout !== undefined ? { layout: opts.layout } : {}),
+                  ...(opts.maxLevel !== undefined ? { maxLevel: opts.maxLevel } : {}),
+                  ...(opts.links !== undefined ? { links: opts.links } : {}),
+                  ...(opts.title !== undefined ? { title: opts.title } : {}),
+                  ...(opts.appStyleMap !== undefined ? { appStyleMap: opts.appStyleMap } : {}),
+                  ...(opts.allowOverwriteManual !== undefined
+                    ? { allowOverwriteManual: opts.allowOverwriteManual }
+                    : {}),
+                  ...(opts.replaceLegacy !== undefined
+                    ? { replaceLegacy: opts.replaceLegacy }
+                    : {}),
+                  made: contentsMade,
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
                 }
-                const page = pageNumberOf(doc, hit.sec, hit.para)
-                if (page === Number(shown[1])) continue
-                setCellText(doc, table, pageCell.cell, String(page))
-                changed += 1
-              }
-              mustKeep(before, objectsOf(doc))
-              return {
-                ok: true,
-                lines: rows,
-                changed,
-                ...(missing.length > 0 ? { missing } : {}),
-                place: { sec: table.sec, para: table.para, offset: 0, length: 0 },
-              }
-            },
-            options,
-          ),
-        )
+
+                mustKeep(
+                  before,
+                  tocIndexObjectsOf(doc, {
+                    allowSectionLayoutDelta: false,
+                    made: contentsMade,
+                  }),
+                )
+
+                pendingMadeRows = madeRowsForTocResult(doc, res)
+
+                if (res.layout === 'table') {
+                  const { tables } = tablesOf(doc)
+                  const tableNum =
+                    tables.findIndex(
+                      (t) =>
+                        t.sec === res.range.sec &&
+                        t.path.length === 1 &&
+                        t.para >= res.range.startPara &&
+                        t.para <= res.range.endPara,
+                    ) + 1
+                  if (tableNum > 0) {
+                    return { ...res, table: tableNum, tables: tables.length }
+                  }
+                }
+                return res
+              },
+              txOptions,
+            ),
+          )
+          if (out?.ok && pendingMadeRows) {
+            contentsMade.push(pendingMadeRows)
+          }
+          return out
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /** List all `색인:` index marks in document order with printed page numbers. */
+      listIndexMarks: guarded(() => host.read((doc) => listIndexMarks(doc))),
+
+      /**
+       * Add a single `색인:` index mark at a 0-based body position `{ sec, para, offset }`
+       * or at a body occurrence found by `{ find, occurrence? }`.
+       */
+      addIndexMark: guarded((params, changeOptions) => {
+        if (!params || typeof params !== 'object' || Array.isArray(params)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
+        }
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? {
+              ...changeOptions,
+              foreign: true,
+              allowMemoRemoval: changeOptions?.allowMemoRemoval ?? true,
+            }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'index-mark',
+              (doc) => {
+                const before = objectsOf(doc)
+                let place
+                let termOpt = params.term
+                if (params.find !== undefined) {
+                  const hits = searchAll(doc, params.find)
+                  const picked = pickHit(hits, params.occurrence ?? null)
+                  if (!picked.hit) {
+                    refused = {
+                      ok: false,
+                      reason: picked.reason,
+                      count: hits.length,
+                      ...(picked.reason === 'ambiguous' ? { matches: listMatches(doc, hits) } : {}),
+                    }
+                    throw abort
+                  }
+                  if (!isReplaceable(picked.hit) || cellPathOf(picked.hit)) {
+                    refused = { ok: false, reason: 'unsupported_place', count: hits.length }
+                    throw abort
+                  }
+                  place = {
+                    sec: picked.hit.sec,
+                    para: picked.hit.para,
+                    offset: picked.hit.charOffset ?? 0,
+                  }
+                  if (termOpt === undefined) termOpt = params.find
+                } else {
+                  place = {
+                    sec: params.sec,
+                    para: params.para,
+                    offset: params.offset ?? 0,
+                  }
+                }
+                const res = addIndexMark(doc, place, {
+                  ...(termOpt !== undefined ? { term: termOpt } : {}),
+                  ...(params.subTerm !== undefined ? { subTerm: params.subTerm } : {}),
+                  ...(params.selectedText !== undefined
+                    ? { selectedText: params.selectedText }
+                    : {}),
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(before, objectsOf(doc))
+                return {
+                  ...res,
+                  place: { sec: res.sec, para: res.para, offset: res.offset, length: 0 },
+                }
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /** Mark all whole-word body occurrences of `query` (or `term`) with `색인:` bookmarks. */
+      addIndexMarksAll: guarded((params, changeOptions) => {
+        if (!params || typeof params !== 'object' || Array.isArray(params)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
+        }
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? {
+              ...changeOptions,
+              foreign: true,
+              allowMemoRemoval: changeOptions?.allowMemoRemoval ?? true,
+            }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'index-mark',
+              (doc) => {
+                const before = objectsOf(doc)
+                const res = addIndexMarksAll(doc, params)
+                if (!res.ok || res.added === 0) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(before, objectsOf(doc))
+                const first = res.marks[0]
+                return {
+                  ...res,
+                  ...(first
+                    ? {
+                        place: {
+                          sec: first.sec,
+                          para: first.para,
+                          offset: first.offset,
+                          length: 0,
+                        },
+                      }
+                    : {}),
+                }
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /** Remove index mark(s) by `{ id }`, `{ names }`, or `{ term, subTerm? }`. */
+      removeIndexMark: guarded((params, changeOptions) => {
+        if (!params || typeof params !== 'object' || Array.isArray(params)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
+        }
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? {
+              ...changeOptions,
+              foreign: true,
+              allowMemoRemoval: changeOptions?.allowMemoRemoval ?? true,
+            }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'index-remove',
+              (doc) => {
+                const before = objectsOf(doc)
+                if (params.id !== undefined || params.names !== undefined) {
+                  const res = removeIndexMark(doc, { id: params.id, names: params.names })
+                  if (!res.ok) {
+                    refused = res
+                    throw abort
+                  }
+                  mustKeep(before, objectsOf(doc))
+                  return {
+                    ok: true,
+                    removedMarks: 1,
+                    removedBookmarks: res.removed,
+                    names: res.names,
+                  }
+                }
+                if (params.term !== undefined) {
+                  const res = removeIndexMarksByTerm(doc, params.term, params.subTerm)
+                  if (!res.ok) {
+                    refused = res
+                    throw abort
+                  }
+                  if (res.removedMarks === 0) {
+                    refused = { ok: false, reason: 'not_found' }
+                    throw abort
+                  }
+                  mustKeep(before, objectsOf(doc))
+                  return res
+                }
+                refused = { ok: false, reason: 'invalid_options' }
+                throw abort
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /**
+       * Build and insert a `색인블록:` index block placed by 0-based `(sec, para)` or
+       * `(anchor, occurrence, where)` (defaults to the end of the document).
+       */
+      buildIndexBlock: guarded((params, changeOptions) => {
+        const opts = params ?? {}
+        if (typeof opts !== 'object' || Array.isArray(opts)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
+        }
+        if (opts.title !== undefined && opts.title !== null) checkReplacement(opts.title)
+        if (opts.where !== undefined && opts.where !== null) checkWhere(opts.where)
+
+        const hasCoords = opts.sec !== undefined || opts.para !== undefined
+        const hasAnchor = opts.anchor !== undefined || opts.where !== undefined
+        if (hasCoords && hasAnchor) {
+          return {
+            ok: false,
+            reason: 'invalid_options',
+            error: 'Specify either (sec, para) or (anchor, where), not both',
+          }
+        }
+
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? { ...changeOptions, foreign: true }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'insert-index',
+              (doc) => {
+                const before = tocIndexObjectsOf(doc, {
+                  allowSectionLayoutDelta: true,
+                  made: contentsMade,
+                })
+                let place
+                let where
+                if (hasCoords) {
+                  place = { sec: opts.sec ?? 0, para: opts.para ?? 0 }
+                  where = opts.where === 'after' ? 'after' : 'before'
+                } else if (hasAnchor) {
+                  const w = opts.where ?? (opts.anchor !== undefined ? 'after' : 'end')
+                  if (w === 'end') {
+                    const lastSec = doc.getSectionCount() - 1
+                    place = { sec: lastSec, para: doc.getParagraphCount(lastSec) }
+                    where = 'before'
+                  } else {
+                    const located = locate(doc, opts.anchor, opts.occurrence ?? null, w)
+                    if (located.refusal) {
+                      refused = located.refusal
+                      throw abort
+                    }
+                    if (located.box.inTable) {
+                      refused = { ok: false, reason: 'in_table', count: 1 }
+                      throw abort
+                    }
+                    const sec = located.box.place(located.box.index, 0).sec
+                    place = { sec, para: located.box.index }
+                    where = w
+                  }
+                } else {
+                  const lastSec = doc.getSectionCount() - 1
+                  place = { sec: lastSec, para: doc.getParagraphCount(lastSec) }
+                  where = 'before'
+                }
+
+                const res = buildIndexBlock(doc, place, {
+                  ...(opts.title !== undefined ? { title: opts.title } : {}),
+                  ...(opts.columns !== undefined ? { columns: opts.columns } : {}),
+                  ...(opts.columnGapMm !== undefined ? { columnGapMm: opts.columnGapMm } : {}),
+                  ...(opts.groupHeadings !== undefined
+                    ? { groupHeadings: opts.groupHeadings }
+                    : {}),
+                  ...(opts.layout !== undefined ? { layout: opts.layout } : {}),
+                  ...(opts.allowPageSplit !== undefined
+                    ? { allowPageSplit: opts.allowPageSplit }
+                    : {}),
+                  where,
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(
+                  before,
+                  tocIndexObjectsOf(doc, {
+                    allowSectionLayoutDelta: true,
+                    made: contentsMade,
+                  }),
+                )
+                const placeOut = {
+                  sec: res.sec,
+                  para: res.startPara,
+                  offset: 0,
+                  length: res.title ? res.title.length : 0,
+                }
+                if (res.layout === 'table') {
+                  const { tables } = tablesOf(doc)
+                  const tableNum =
+                    tables.findIndex(
+                      (t) =>
+                        t.sec === res.sec &&
+                        t.path.length === 1 &&
+                        t.para >= res.startPara &&
+                        t.para <= res.endPara,
+                    ) + 1
+                  if (tableNum > 0) {
+                    return { ...res, place: placeOut, table: tableNum, tables: tables.length }
+                  }
+                }
+                return { ...res, place: placeOut }
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /** Refresh an existing `색인블록:` index block in place. */
+      refreshIndexBlock: guarded((params, changeOptions) => {
+        const opts = params ?? {}
+        if (typeof opts !== 'object' || Array.isArray(opts)) {
+          throw fail('BAD_ARGUMENT', 'params must be an object')
+        }
+        if (opts.title !== undefined && opts.title !== null) checkReplacement(opts.title)
+
+        const isForeign = changeOptions?.foreign === true
+        const txOptions = isForeign
+          ? { ...changeOptions, foreign: true }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let refused = null
+
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'refresh-index',
+              (doc) => {
+                const before = tocIndexObjectsOf(doc, {
+                  allowSectionLayoutDelta: true,
+                  made: contentsMade,
+                })
+                const res = refreshIndexBlock(doc, opts)
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(
+                  before,
+                  tocIndexObjectsOf(doc, {
+                    allowSectionLayoutDelta: true,
+                    made: contentsMade,
+                  }),
+                )
+                const placeOut = {
+                  sec: res.sec,
+                  para: res.startPara,
+                  offset: 0,
+                  length: res.title ? res.title.length : 0,
+                }
+                if (res.layout === 'table') {
+                  const { tables } = tablesOf(doc)
+                  const tableNum =
+                    tables.findIndex(
+                      (t) =>
+                        t.sec === res.sec &&
+                        t.path.length === 1 &&
+                        t.para >= res.startPara &&
+                        t.para <= res.endPara,
+                    ) + 1
+                  if (tableNum > 0) {
+                    return { ...res, place: placeOut, table: tableNum, tables: tables.length }
+                  }
+                }
+                return { ...res, place: placeOut }
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
       }),
 
       /**
@@ -13297,6 +14555,890 @@ export const agentPlugin = {
 
       /** Take the editor's input away while the app's memo modal is open. */
       setMemoLock: guarded((locked) => setMemoLock(locked === true)),
+
+      /** Register the editor's View menu entries for the left workpane (Outline / Find / optional Bibliography). */
+      installWorkpaneMenu: guarded((labels) => installWorkpaneMenu(host, labels)),
+
+      /** Register the editor's Tool menu entries for citation & bibliography commands. */
+      installBibliographyMenu: guarded((labels) => installBibliographyMenu(host, labels)),
+
+      /** Register the editor's Tool menu entries for macro recording and management. */
+      installMacroMenu: guarded((labels) => installMacroMenu(host, labels)),
+
+      /** Validate macro script syntax without opening a transaction or mutating the document. */
+      validateMacro: guarded((source) => {
+        if (typeof source !== 'string') {
+          throw fail('BAD_ARGUMENT', 'source must be a string')
+        }
+        return validateMacroSyntax(source)
+      }),
+
+      /**
+       * Execute a macro script inside one atomic user transaction (`foreign: true`).
+       * Syncs the final caret back to the editor after the transaction commits and
+       * awaits any command-error recovery report before resolving.
+       */
+      runMacro: guarded(async (source, options) => {
+        if (typeof source !== 'string') {
+          throw fail('BAD_ARGUMENT', 'source must be a string')
+        }
+        if (
+          options !== undefined &&
+          options !== null &&
+          (typeof options !== 'object' || Array.isArray(options))
+        ) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        const opts = options ?? {}
+        let resolvedCaret = opts.caret
+        if (resolvedCaret === undefined) {
+          const detail = readCurrentCaretDetail()
+          if (detail) {
+            if (!isBodyCaretDetail(detail)) {
+              return {
+                ok: false,
+                code: 'unsupported_place',
+                error: 'Macros can only run when the caret is in a body paragraph.',
+                messages: [],
+                steps: 0,
+                elapsedMs: 0,
+              }
+            }
+            resolvedCaret = {
+              sec: detail.sec,
+              para: detail.para,
+              offset: detail.offset,
+            }
+          }
+        }
+        let resolvedSelection = opts.selection
+        if (resolvedSelection === undefined) {
+          let sel
+          try {
+            sel = api.selection()
+          } catch {
+            sel = null
+          }
+          if (sel?.ok && sel.inTable) {
+            return {
+              ok: false,
+              code: 'unsupported_place',
+              error: 'Macros can only run when the caret is in a body paragraph.',
+              messages: [],
+              steps: 0,
+              elapsedMs: 0,
+            }
+          }
+          if (
+            sel?.ok &&
+            !sel.inTable &&
+            Array.isArray(sel.segments) &&
+            sel.segments.length > 0 &&
+            !sel.segments[0].path
+          ) {
+            const first = sel.segments[0]
+            const last = sel.segments[sel.segments.length - 1]
+            if (
+              Number.isInteger(first.sec) &&
+              Number.isInteger(first.para) &&
+              Number.isInteger(first.offset) &&
+              Number.isInteger(last.sec) &&
+              Number.isInteger(last.para) &&
+              Number.isInteger(last.offset) &&
+              Number.isInteger(last.length)
+            ) {
+              resolvedSelection = {
+                startSec: first.sec,
+                startPara: first.para,
+                startOffset: first.offset,
+                endSec: last.sec,
+                endPara: last.para,
+                endOffset: last.offset + last.length,
+              }
+            }
+          }
+        }
+        const resolvedAppStyleMap =
+          opts.appStyleMap !== undefined ? opts.appStyleMap : tocAppStyleMap
+        let pendingReport = null
+        let result
+        own = true
+        try {
+          result = executeMacroTransaction(host, source, {
+            ...opts,
+            ...(resolvedCaret !== undefined ? { caret: resolvedCaret } : {}),
+            ...(resolvedSelection !== undefined ? { selection: resolvedSelection } : {}),
+            ...(resolvedAppStyleMap !== undefined ? { appStyleMap: resolvedAppStyleMap } : {}),
+            onRecoveryReport: (report) => {
+              pendingReport = report
+            },
+          })
+        } finally {
+          own = false
+        }
+        if (pendingReport && typeof pendingReport.then === 'function') {
+          await pendingReport.catch(() => undefined)
+        }
+        if (result.ok && result.changed) {
+          text = null
+          pictures = null
+          if (marks.length > 0) {
+            setMarks([])
+            refreshMarks()
+          }
+          syncMemos({ notify: false })
+          refreshMemoAnchors()
+          foreign += 1
+        }
+        if (result.ok && result.caret) {
+          try {
+            host.automation?.execute?.(REVEAL_COMMAND, {
+              sec: result.caret.sec,
+              para: result.caret.para,
+              offset: result.caret.offset,
+              length: 0,
+            })
+          } catch {
+            // editor without reveal command leaves caret synced by its own transaction update
+          }
+        }
+        return result
+      }),
+
+      /** Start keystroke and editor command macro recording. */
+      startMacroRecording: guarded(() => {
+        const detail = readCurrentCaretDetail()
+        if (detail && !isBodyCaretDetail(detail)) {
+          return {
+            ok: false,
+            recording: false,
+            reason: 'unsupported_place',
+            error: 'Macro recording is only available when the caret is in a body paragraph.',
+          }
+        }
+        const recorder = createMacroRecorder({
+          onNotice: (notice) => {
+            globalThis.dispatchEvent?.(
+              new CustomEvent(MACRO_RECORDING_EVENT, {
+                detail: notice,
+              }),
+            )
+          },
+        })
+        setActiveMacroRecorder(recorder)
+        recorder.start()
+        globalThis.dispatchEvent?.(
+          new CustomEvent(MACRO_RECORDING_EVENT, {
+            detail: { state: 'started' },
+          }),
+        )
+        return { ok: true, recording: true }
+      }),
+
+      /** Sync occupied macro slot numbers (1..11) so unassigned Alt shortcuts pass through. */
+      syncMacroSlots: guarded((slots) => ({
+        ok: true,
+        slots: setAssignedMacroSlots(slots),
+      })),
+
+      /** Stop active macro recording and return the generated script and skipped commands. */
+      stopMacroRecording: guarded(() => {
+        const recorder = getActiveMacroRecorder()
+        const stopped = recorder?.isRecording?.()
+          ? recorder.stop()
+          : { script: '', stepCount: 0, skipped: [] }
+        setActiveMacroRecorder(null)
+        globalThis.dispatchEvent?.(
+          new CustomEvent(MACRO_RECORDING_EVENT, {
+            detail: { state: 'stopped', ...stopped },
+          }),
+        )
+        return { ok: true, recording: false, ...stopped }
+      }),
+
+      /** Read current macro recording status, step count, and skipped commands. */
+      getMacroRecordingState: guarded(() => {
+        const recorder = getActiveMacroRecorder()
+        if (recorder?.isRecording?.()) {
+          return {
+            recording: true,
+            stepCount: recorder.getStepCount(),
+            skipped: recorder.getSkipped(),
+          }
+        }
+        return {
+          recording: false,
+          stepCount: 0,
+          skipped: [],
+        }
+      }),
+
+      /** Register the editor's Tool menu entries and context-menu probes for TOC & Index. */
+      installTocIndexMenu: guarded((labels, options) => {
+        if (options && 'appStyleMap' in options) {
+          tocAppStyleMap = options.appStyleMap ?? undefined
+        }
+        return installTocIndexMenu(host, labels, {
+          runEdit: (action, fn) => {
+            const allowSectionLayoutDelta = action === 'index-create' || action === 'index-refresh'
+            let pendingMadeRows = null
+            const out = keepingObjects((mustKeep) =>
+              change(
+                action,
+                (doc) => {
+                  pendingMadeRows = null
+                  const before = tocIndexObjectsOf(doc, {
+                    allowSectionLayoutDelta,
+                    made: contentsMade,
+                  })
+                  const res = fn(doc)
+                  mustKeep(
+                    before,
+                    tocIndexObjectsOf(doc, {
+                      allowSectionLayoutDelta,
+                      made: contentsMade,
+                    }),
+                  )
+                  if (action === 'toc-create' || action === 'toc-refresh') {
+                    pendingMadeRows = madeRowsForTocResult(doc, res)
+                  }
+                  return res
+                },
+                { foreign: true },
+              ),
+            )
+            if (out?.ok && pendingMadeRows) {
+              contentsMade.push(pendingMadeRows)
+            }
+            return out
+          },
+          readDoc: (fn) => host.read(fn),
+          getCaret: readCurrentCaretDetail,
+          getSelectionText: () => {
+            try {
+              const sel = api.selection()
+              if (!sel?.ok || !Array.isArray(sel.segments) || sel.segments.length === 0) {
+                return null
+              }
+              return { text: sel.segments.map((segment) => segment.text).join('\n') }
+            } catch {
+              return null
+            }
+          },
+          highlightRange: highlightParagraphRange,
+          tocHelpers,
+          getMadeContents: () => contentsMade,
+          appStyleMap: () => tocAppStyleMap,
+        })
+      }),
+
+      /** Read-only check across all registered staleness checkers (TOC, index, bibliography, and extensions). */
+      checkStaleItems: guarded((options) =>
+        host.read((doc) =>
+          defaultStalenessRegistry.check(doc, {
+            ...options,
+            ...(options?.bibEntries !== undefined ? { bibEntries: options.bibEntries } : {}),
+            helpers: options?.helpers ?? tocHelpers,
+            appStyleMap: options?.appStyleMap !== undefined ? options.appStyleMap : tocAppStyleMap,
+          }),
+        ),
+      ),
+
+      /**
+       * Refresh all stale blocks (TOC, index, bibliography, and registered extensions) in a single undo step.
+       * Rolls back atomically without creating an undo entry when nothing was refreshed, when
+       * any checker fails or blocks on manual edits, or when any user object/memo would be lost.
+       */
+      refreshAllStale: guarded((options, changeOptions) => {
+        const isForeign = changeOptions?.foreign !== false
+        const txOptions = isForeign
+          ? { ...changeOptions, foreign: true }
+          : { ...changeOptions, foreign: false }
+        const abort = Symbol('abort')
+        let abortedResult = null
+        try {
+          const out = keepingObjects((mustKeep) =>
+            change(
+              'refresh-all-stale',
+              (doc) => {
+                const before = tocIndexObjectsOf(doc, {
+                  allowSectionLayoutDelta: true,
+                  made: contentsMade,
+                })
+                const result = defaultStalenessRegistry.refreshAll(doc, {
+                  ...options,
+                  ...(options?.bibEntries !== undefined ? { bibEntries: options.bibEntries } : {}),
+                  helpers: options?.helpers ?? tocHelpers,
+                  appStyleMap:
+                    options?.appStyleMap !== undefined ? options.appStyleMap : tocAppStyleMap,
+                })
+                if (!result?.ok || result.refreshed === 0) {
+                  const hasObjectsFailure =
+                    result &&
+                    result.ok === false &&
+                    result.reason === 'refresh_failed' &&
+                    Array.isArray(result.failed) &&
+                    result.failed.some(
+                      (entry) =>
+                        entry?.error === 'has_objects' ||
+                        String(entry?.error ?? '').endsWith(':has_objects'),
+                    )
+                  abortedResult = hasObjectsFailure ? { ...result, reason: 'has_objects' } : result
+                  throw abort
+                }
+                mustKeep(
+                  before,
+                  tocIndexObjectsOf(doc, {
+                    allowSectionLayoutDelta: true,
+                    made: contentsMade,
+                  }),
+                )
+                return result
+              },
+              txOptions,
+            ),
+          )
+          if (
+            out &&
+            out.ok === false &&
+            (out.reason === 'has_objects' || out.reason === 'memo_removal_requires_approval')
+          ) {
+            return {
+              ...out,
+              ok: false,
+              refreshed: 0,
+              manualEdits: [],
+              results: [],
+            }
+          }
+          return out
+        } catch (thrown) {
+          if (thrown === abort) return abortedResult
+          throw thrown
+        }
+      }),
+
+      /**
+       * Build a clean submission copy in `format` (`'hwp'` or `'hwpx'`) on an isolated clone
+       * without touching the live document or its dirty state.
+       */
+      exportSubmissionCopy: guarded((format = 'hwpx') => {
+        if (format !== 'hwp' && format !== 'hwpx') {
+          throw fail('BAD_ARGUMENT', 'format must be "hwp" or "hwpx"')
+        }
+        return host.read((doc) => buildSubmissionCopy(doc, format, doc.constructor))
+      }),
+
+      /** Read the active document citation style (`apa` | `chicago` | `mla` | `ieee`). */
+      getCitationStyle: guarded(() =>
+        host.read((doc) => ({ ok: true, style: getDocumentCitationStyle(doc) })),
+      ),
+
+      /** Persist the active document citation style in a single guarded transaction. */
+      setCitationStyle: guarded((style, options) => {
+        if (options !== undefined && (typeof options !== 'object' || Array.isArray(options))) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        const txOptions = citationTxOptions(options)
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'citation-style',
+              (doc) => {
+                const before = citationObjectsOf(doc)
+                const res = setDocumentCitationStyle(doc, style)
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(before, citationObjectsOf(doc))
+                return res
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /** List all marked in-text citations in document reading order. */
+      listCitationMarks: guarded((entries) =>
+        host.read((doc) => ({
+          ok: true,
+          marks: listCitationMarks(doc, entries ?? null),
+        })),
+      ),
+
+      /** Find unmarked textual citations across body, tables, text boxes, and notes. */
+      findPatternCitations: guarded((entries) =>
+        host.read((doc) => ({
+          ok: true,
+          citations: findPatternCitations(doc, entries ?? null),
+        })),
+      ),
+
+      /**
+       * Insert a formatted in-text citation at `options.place` or the current editor caret.
+       * Runs in a single guarded transaction protecting all user objects and memos.
+       */
+      insertCitation: guarded((options) => {
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        const txOptions = citationTxOptions(options)
+        let resolvedPlace = options.place
+        if (resolvedPlace === undefined) {
+          const caret = readCurrentCaretDetail()
+          if (caret && typeof caret === 'object') {
+            resolvedPlace = caret
+          }
+        }
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'insert-citation',
+              (doc) => {
+                const before = citationObjectsOf(doc)
+                const res = insertCitation(doc, {
+                  entries: options.entries,
+                  ...(options.items !== undefined ? { items: options.items } : {}),
+                  ...(options.key !== undefined ? { key: options.key } : {}),
+                  ...(options.mode !== undefined ? { mode: options.mode } : {}),
+                  ...(options.style !== undefined ? { style: options.style } : {}),
+                  ...(resolvedPlace !== undefined ? { place: resolvedPlace } : {}),
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(before, citationObjectsOf(doc))
+                if (res.placeKind === 'body') {
+                  return {
+                    ...res,
+                    place: {
+                      sec: res.sec,
+                      para: res.para,
+                      offset: res.offset,
+                      length: res.length,
+                    },
+                  }
+                }
+                if (res.placeKind === 'table' || res.placeKind === 'textbox') {
+                  return {
+                    ...res,
+                    place: {
+                      sec: res.sec,
+                      para: res.para,
+                      ...(res.path ? { path: res.path } : {}),
+                      offset: res.offset,
+                      length: res.length,
+                    },
+                  }
+                }
+                return res
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /**
+       * Switch citation style across marked in-text citations, document style setting, and
+       * any marked bibliography block atomically in one undo step. Rolls back completely if
+       * bibliography refresh fails (manual edits, embedded objects, or memo removal).
+       */
+      switchCitationStyle: guarded((newStyle, entries, options) => {
+        if (options !== undefined && (typeof options !== 'object' || Array.isArray(options))) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        const txOptions = citationTxOptions(options)
+        const entryList = Array.isArray(entries) ? entries : []
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'switch-citation-style',
+              (doc) => {
+                const before = citationObjectsOf(doc)
+                const res = switchCitationStyle(doc, newStyle, entryList, {
+                  ...(options?.refreshBibliography !== undefined
+                    ? { refreshBibliography: options.refreshBibliography }
+                    : {}),
+                  ...(options?.allowOverwriteManual !== undefined
+                    ? { allowOverwriteManual: options.allowOverwriteManual }
+                    : {}),
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                if (
+                  res.bibliographyResult &&
+                  res.bibliographyResult.ok === false &&
+                  res.bibliographyResult.reason !== 'not_found'
+                ) {
+                  refused = res.bibliographyResult
+                  throw abort
+                }
+                mustKeep(before, citationObjectsOf(doc))
+                return res
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /**
+       * Insert or replace a marked bibliography block at `options.place` or the current body
+       * caret position in a single guarded transaction protecting all user objects and memos.
+       */
+      insertBibliographyBlock: guarded((entries, options) => {
+        const opts = options ?? {}
+        if (typeof opts !== 'object' || Array.isArray(opts)) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        if (opts.title !== undefined && opts.title !== null) checkReplacement(opts.title)
+        const txOptions = citationTxOptions(opts)
+        let resolvedPlace = opts.place
+        if (resolvedPlace === undefined) {
+          const caret = readCurrentCaretDetail()
+          if (caret && typeof caret === 'object') {
+            resolvedPlace = caret
+          }
+        }
+        const entryList = Array.isArray(entries) ? entries : []
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'insert-bibliography',
+              (doc) => {
+                const before = citationObjectsOf(doc)
+                const res = insertBibliographyBlock(doc, entryList, {
+                  ...(opts.title !== undefined ? { title: opts.title } : {}),
+                  ...(opts.style !== undefined ? { style: opts.style } : {}),
+                  ...(resolvedPlace !== undefined ? { place: resolvedPlace } : {}),
+                  ...(opts.replaceExisting !== undefined
+                    ? { replaceExisting: opts.replaceExisting }
+                    : {}),
+                  ...(opts.replaceLegacy !== undefined
+                    ? { replaceLegacy: opts.replaceLegacy }
+                    : {}),
+                  ...(opts.skipLegacyCheck !== undefined
+                    ? { skipLegacyCheck: opts.skipLegacyCheck }
+                    : {}),
+                  ...(opts.allowOverwriteManual !== undefined
+                    ? { allowOverwriteManual: opts.allowOverwriteManual }
+                    : {}),
+                  ...(opts.includeAllLibrary !== undefined
+                    ? { includeAllLibrary: opts.includeAllLibrary }
+                    : {}),
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(before, citationObjectsOf(doc))
+                return {
+                  ...res,
+                  place: {
+                    sec: res.sec,
+                    para: res.startPara,
+                    offset: 0,
+                    length: res.title ? res.title.length : 0,
+                  },
+                }
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /**
+       * Refresh an existing marked bibliography block in place in a single guarded transaction
+       * protecting all user objects and memos.
+       */
+      refreshBibliographyBlock: guarded((entries, options) => {
+        const opts = options ?? {}
+        if (typeof opts !== 'object' || Array.isArray(opts)) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        if (opts.title !== undefined && opts.title !== null) checkReplacement(opts.title)
+        const txOptions = citationTxOptions(opts)
+        const entryList = Array.isArray(entries) ? entries : []
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'refresh-bibliography',
+              (doc) => {
+                const before = citationObjectsOf(doc)
+                const res = refreshBibliographyBlock(doc, entryList, {
+                  ...(opts.title !== undefined ? { title: opts.title } : {}),
+                  ...(opts.style !== undefined ? { style: opts.style } : {}),
+                  ...(opts.allowOverwriteManual !== undefined
+                    ? { allowOverwriteManual: opts.allowOverwriteManual }
+                    : {}),
+                  ...(opts.includeAllLibrary !== undefined
+                    ? { includeAllLibrary: opts.includeAllLibrary }
+                    : {}),
+                })
+                if (!res.ok) {
+                  refused = res
+                  throw abort
+                }
+                mustKeep(before, citationObjectsOf(doc))
+                return {
+                  ...res,
+                  place: {
+                    sec: res.sec,
+                    para: res.startPara,
+                    offset: 0,
+                    length: res.title ? res.title.length : 0,
+                  },
+                }
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /** Detect an existing unmarked bibliography section read-only. */
+      detectUnmarkedBibliography: guarded(() =>
+        host.read((doc) => detectUnmarkedBibliography(doc)),
+      ),
+
+      /** Detect manual edits inside a marked bibliography block read-only. */
+      detectBibliographyManualEdits: guarded(() =>
+        host.read((doc) => detectBibliographyManualEdits(doc)),
+      ),
+
+      /** Select and scroll a paragraph range `{ sec, startPara, endPara }` into view. */
+      highlightBibliographyRange: guarded((range) => ({
+        ok: highlightParagraphRange(range),
+      })),
+
+      /** Rewrite renamed citation keys across marks and bibliography metadata in one undo step. */
+      rewriteCitationKeys: guarded((keyMap, entries, options) => {
+        if (options !== undefined && (typeof options !== 'object' || Array.isArray(options))) {
+          throw fail('BAD_ARGUMENT', 'options must be an object')
+        }
+        const entryCount =
+          keyMap instanceof Map
+            ? keyMap.size
+            : keyMap && typeof keyMap === 'object'
+              ? Object.keys(keyMap).length
+              : 0
+        if (entryCount === 0) {
+          return { ok: true, updated: 0 }
+        }
+        const txOptions = citationTxOptions(options)
+        const noop = Symbol('noop')
+        let noopResult = null
+        try {
+          return keepingObjects((mustKeep) =>
+            change(
+              'rewrite-citation-keys',
+              (doc) => {
+                const before = citationObjectsOf(doc)
+                const bibBefore = JSON.stringify(readDocSetting(doc, BIB_SETTING_KEY, null))
+                const res = rewriteCitationKeys(doc, keyMap, entries ?? null)
+                if (!res.ok) {
+                  noopResult = res
+                  throw noop
+                }
+                const bibAfter = JSON.stringify(readDocSetting(doc, BIB_SETTING_KEY, null))
+                if (res.updated === 0 && bibBefore === bibAfter) {
+                  noopResult = res
+                  throw noop
+                }
+                mustKeep(before, citationObjectsOf(doc))
+                return res
+              },
+              txOptions,
+            ),
+          )
+        } catch (thrown) {
+          if (thrown === noop) return noopResult
+          throw thrown
+        }
+      }),
+
+      /** Run all six read-only citation and bibliography audit checks. */
+      auditCitations: guarded((entries, options) =>
+        host.read((doc) =>
+          auditCitations(doc, Array.isArray(entries) ? entries : [], options ?? {}),
+        ),
+      ),
+
+      /** Search across body, tables (including nested), text boxes, and footnotes/endnotes. */
+      findMatches: guarded((options) => host.read((doc) => findMatches(doc, options))),
+
+      /**
+       * Replace one, selected, or all matches from findMatches in a single undo step.
+       * Recorded as a user edit (foreign) so AI undo does not revert workpane replacements.
+       */
+      replaceFindMatches: guarded((options, replacement, selection, changeOptions) => {
+        const preview = host.read((doc) => findMatches(doc, options))
+        if (!preview.ok) return preview
+        if (preview.total === 0) {
+          return { ok: true, replaced: 0, skippedObjects: 0, skippedCitations: 0 }
+        }
+        const noop = Symbol('noop')
+        let noopResult = null
+        try {
+          return change(
+            'workpane-replace',
+            (doc) => {
+              const result = replaceFindMatches(doc, options, replacement, selection)
+              if (!result.ok || result.replaced === 0) {
+                noopResult = result
+                throw noop
+              }
+              return result
+            },
+            { ...changeOptions, foreign: true, allowMemoRemoval: true },
+          )
+        } catch (thrown) {
+          if (thrown === noop) return noopResult
+          throw thrown
+        }
+      }),
+
+      /** Move the caret to a workpane find match and select it (entering footnote edit when supported). */
+      revealFindMatch: guarded((match) => {
+        shownFind = { ok: false }
+        try {
+          host.automation.execute(REVEAL_FIND_COMMAND, match)
+        } catch {
+          return { ok: false }
+        }
+        return shownFind
+      }),
+
+      /** Read document headings (native outline paragraphs + mapped paragraph styles) in reading order. */
+      readOutline: guarded((options) => host.read((doc) => readOutline(doc, options))),
+
+      /** Write or clear the document-scoped outline style-to-level map (`설정:개요수준`) in one undo step. */
+      setDocOutlineMap: guarded((map, changeOptions) => {
+        const noop = Symbol('noop')
+        let failedResult = null
+        try {
+          return change(
+            'outline-style-map',
+            (doc) => {
+              const result = writeDocOutlineMap(doc, map)
+              if (!result.ok) {
+                failedResult = result
+                throw noop
+              }
+              return result
+            },
+            { ...changeOptions, foreign: true, allowMemoRemoval: true },
+          )
+        } catch (thrown) {
+          if (thrown === noop) return failedResult
+          throw thrown
+        }
+      }),
+
+      /** Read the current body paragraph `(sec, para)` containing the caret, or null if unavailable. */
+      caretPosition: guarded(() => {
+        caretNow = null
+        try {
+          host.automation.execute(CARET_POSITION_COMMAND)
+        } catch {
+          return null
+        }
+        return caretNow
+      }),
+
+      /**
+       * Promote or demote a heading (with its subtree by default, or singleOnly).
+       * Defaults to a user (foreign) workpane edit; AI callers pass `{ foreign: false }`.
+       */
+      changeOutlineLevel: guarded((params, changeOptions) => {
+        const isForeign = changeOptions?.foreign !== false
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return change(
+            'outline-level',
+            (doc) => {
+              const result = changeOutlineLevel(doc, params)
+              if (!result.ok) {
+                refused = result
+                throw abort
+              }
+              return result
+            },
+            isForeign
+              ? { ...changeOptions, foreign: true, allowMemoRemoval: true }
+              : { ...changeOptions, foreign: false },
+          )
+        } catch (thrown) {
+          if (thrown === abort) return refused
+          throw thrown
+        }
+      }),
+
+      /**
+       * Move a heading and its section (body + subheadings) before or after another heading
+       * in a single undo step, rolling back automatically on any post-check failure.
+       * Defaults to a user (foreign) workpane edit; AI callers pass `{ foreign: false }`.
+       */
+      moveOutlineSection: guarded((params, changeOptions) => {
+        const isForeign = changeOptions?.foreign !== false
+        const abort = Symbol('abort')
+        let refused = null
+        try {
+          return change(
+            'outline-move',
+            (doc) => {
+              const result = moveOutlineSection(doc, params)
+              if (!result.ok) {
+                refused = result
+                throw abort
+              }
+              return result
+            },
+            isForeign
+              ? { ...changeOptions, foreign: true, allowMemoRemoval: true }
+              : { ...changeOptions, foreign: false, matchMovedMemos: true },
+          )
+        } catch (thrown) {
+          if (thrown === abort) {
+            const { mutated: _mutated, ...clean } = refused
+            return clean
+          }
+          throw thrown
+        }
+      }),
 
       /** Take the marks of the changes made so far off the pages. */
       clearMarks: guarded(() => {

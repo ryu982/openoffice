@@ -1,6 +1,6 @@
 /**
  * What one built-in design template is. A template hands the page generator a
- * ready-made style sheet, and shows the user one sample cover per language.
+ * ready-made style sheet and provides language-specific gallery samples.
  *
  * Renderer-safe: this folder is imported by its own subpath
  * (`@genoffice/pipelines/slides/templates`), so nothing in it may load a
@@ -11,6 +11,30 @@ import type { PageSpec } from '../page-spec'
 
 export const SLIDE_TEMPLATE_SCHEMES = ['light', 'dark', 'mixed'] as const
 export type SlideTemplateScheme = (typeof SLIDE_TEMPLATE_SCHEMES)[number]
+
+export const SLIDE_TEMPLATE_USE_CASES = ['report', 'lesson', 'intro', 'data'] as const
+export type SlideTemplateUseCase = (typeof SLIDE_TEMPLATE_USE_CASES)[number]
+
+export const SLIDE_TEMPLATE_PREVIEW_ROLES = ['cover', 'body', 'analysis'] as const
+export type SlideTemplatePreviewRole = (typeof SLIDE_TEMPLATE_PREVIEW_ROLES)[number]
+
+export type SlideTemplatePreviewLanguage = 'ko' | 'en'
+export type SlideTemplateAnalysisKind = 'table' | 'diagram'
+export type SlideTemplateSample = Record<SlideTemplatePreviewLanguage, PageSpec>
+
+export const SLIDE_TEMPLATE_EFFECTS = [
+  'gradient-fill',
+  'gradient-stroke',
+  'gradient-text',
+  'alpha',
+  'rotation',
+  'dash',
+  'geometry',
+  'outer-shadow',
+  'glow',
+  'pattern',
+] as const
+export type SlideTemplateEffect = (typeof SLIDE_TEMPLATE_EFFECTS)[number]
 
 export const SLIDE_TEMPLATE_ID_PATTERN = /^[a-z0-9-]+$/
 
@@ -44,9 +68,9 @@ export interface SlideTemplateFonts {
 }
 
 export interface SlideTemplate {
-  /** The upstream slug, unique in the list */
+  /** Stable identifier, unique in the list */
   id: string
-  /** The upstream English name; never translated */
+  /** Display name in English, shared by the gallery and generator */
   name: string
   scheme: SlideTemplateScheme
   /** One English sentence; the UI shows its own translated descriptions */
@@ -57,7 +81,15 @@ export interface SlideTemplate {
   /** The style sheet the page generator reads (shape: guides/design.md, "Style sheet first") */
   styleSheet: string
   /** The same first slide in Korean and in English, on the 1280x720 canvas */
-  sampleCover: { ko: PageSpec; en: PageSpec }
+  sampleCover: SlideTemplateSample
+  useCases?: readonly SlideTemplateUseCase[]
+  sampleBody?: SlideTemplateSample
+  sampleAnalysis?: {
+    kind: SlideTemplateAnalysisKind
+    samples: SlideTemplateSample
+  }
+  /** Effects available to the generator for this template only. */
+  effects?: readonly SlideTemplateEffect[]
   source: {
     repo: string
     /** Full commit hash the upstream files were read at */

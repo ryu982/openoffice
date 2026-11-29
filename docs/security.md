@@ -4,7 +4,7 @@
 
 ## 구독 로그인: 앱은 로그인에 관여하지 않는다
 
-로그인은 Anthropic·OpenAI의 프로그램이 한다. 앱이 하는 일은 그 프로그램을 실행하는 것뿐이다. 예외는 ChatGPT 직접 연결 하나이고, 아래 "ChatGPT 직접 연결"에 따로 적는다(결정 0081).
+로그인은 Anthropic·OpenAI·Google의 프로그램이 한다. 앱이 하는 일은 그 프로그램을 실행하는 것뿐이다. 예외는 ChatGPT 직접 연결 하나이고, 아래 "ChatGPT 직접 연결"에 따로 적는다(결정 0081). Antigravity는 공식 ACP 클라이언트(`agy acp`)로만 연동한다(결정 0170).
 
 | 단계           | 앱이 하는 일                                                                                                                   | 실패하면                                                               |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
@@ -18,7 +18,7 @@
 
 **하지 않는 일 (어떤 이유로도, 시험·디버깅 중에도):**
 
-- Codex의 로그인 파일(`~/.codex/auth.json`)과 Claude의 로그인 저장소를 읽거나, 복사하거나, 다른 곳에 저장하지 않는다. 로그인 파일을 임시 폴더로 복사해 다른 실행에 쓰는 방식도 여기에 든다.
+- Codex의 로그인 파일(`~/.codex/auth.json`), Claude의 로그인 저장소, Antigravity의 OS 키링·`~/.gemini` 인증 정보를 읽거나, 복사하거나, 다른 곳에 저장하지 않는다. 로그인 파일을 임시 폴더로 복사해 다른 실행에 쓰는 방식도 여기에 든다.
 - 앱 화면에 Claude·ChatGPT 로그인 양식을 만들지 않는다.
 - 두 회사의 프로그램을 고치거나 감싸서 로그인 방식을 바꾸지 않는다. 배포된 그대로 실행한다.
 - 프로그램이 알려 준 조직 이름을 상태 값, 파일, 로그에 남기지 않는다. 프로그램의 답에서 상태에 담는 것은 다섯 가지뿐이다. 프로그램 버전, 로그인 방식의 종류(정해진 목록 안의 값. 모르는 값은 `unknown`), 요금제 이름(식별자 모양일 때만), 계정 이메일(이메일 주소 모양일 때만), 모델 목록(프로그램이 받는 식별자 모양의 값과 길이를 자른 표시 이름).
@@ -57,7 +57,7 @@
 - 실행 중 막혀도 요금이 나가는 연결로 넘어가는 버튼은 만들지 않는다.
 - 그림 도구에 모델 이름이 와도 경로(Codex인지 어느 키 제공자인지)는 설정이 정한다(결정 0145). 다른 경로의 모델이거나 모르는 이름이면 요청을 보내기 전에 거절하고, 쓸 수 있는 모델을 알린다. AI가 대화를 해석해 돈이 드는 키 제공자로 옮기는 일이 없게 하기 위해서다. Codex 그림은 구독 로그인일 때만 만들고, 종량 로그인은 허용했어도 그림에 쓰지 않는다.
 - 무료 연결로 만든 OpenRouter 설정은 `:free` 모델만 고를 수 있다. 그 계정에 충전된 돈이 있어도 무료 연결이 유료 모델로 가지 않게 하기 위해서다. Gemini 키는 무료와 유료를 구분할 수 없으므로 카드에 요금 가능성을 적는다.
-- 프로그램을 실행할 때 요금 경로를 바꾸는 환경변수를 넘기지 않는다. 대상: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`. Windows에서는 대소문자를 가리지 않고 뺀다. 원래 환경은 바꾸지 않고 사본을 만든다.
+- 프로그램을 실행할 때 요금 경로를 바꾸는 환경변수를 넘기지 않는다. 대상: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, `AGY_ADC_AUTH`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_GENAI_USE_VERTEXAI`. Windows에서는 대소문자를 가리지 않고 뺀다. 원래 환경은 바꾸지 않고 사본을 만든다.
 - Codex는 실행 직전에 계정 종류를 다시 읽는다. 상태 확인 때와 달라졌으면(구독이었는데 종량으로 바뀜) 그 실행은 `metered-not-accepted`로 거부된다. Claude에는 이 재확인이 없다. 상태 확인(앱 시작, 설정 열기, 창으로 돌아오기) 사이에 로그인 방식을 바꾼 경우는 다음 확인 때까지 잡히지 않는다.
 - 종량 허용은 설정값 하나만으로 유효하지 않다. 데이터 폴더의 기록에 적힌 로그인 종류와 지금 감지된 종류가 같을 때만 유효하다.
 
@@ -126,7 +126,7 @@
 
 - 로그인 화면은 시스템 브라우저에 뜨는 Google의 것이다. 앱은 Google 비밀번호를 보지 않고, 앱 안에 로그인 양식을 만들지 않는다. 흐름은 Google이 설치형 앱에 권하는 OAuth(PKCE S256)다. 실행마다 새 검증값과 `state`를 만들고, 브라우저가 돌아오는 서버는 `127.0.0.1`의 빈 포트에만 연다. 그 서버는 `/callback` 요청 가운데 `state`가 맞는 하나에만 답하고, 끝나거나 취소되거나 10분이 지나면 닫힌다. 돌려주는 페이지는 스크립트도 바깥 자원도 없는 고정 글이다.
 - 받는 권한은 `https://www.googleapis.com/auth/drive.file` 하나다. 사용자가 Google 선택 창에서 고른 파일과 앱이 만든 파일만 읽고 쓴다. 드라이브의 나머지는 보지 못한다. 다른 권한(`openid`, `email` 등)은 받지 않고, 계정 표시는 드라이브의 `about`에서 읽는다.
-- 파일 고르기는 Google의 선택 창이다. 로그인과 같은 흐름에 `trigger_onepick=true`를 붙여 동의 화면에서 고르게 하고, 돌아온 `picked_file_ids`는 드라이브 ID 모양인 것만 50개까지 받는다. 앱이 그린 드라이브 목록에서 고르는 일은 없다.
+- 파일 고르기는 Google의 선택 창이다. 로그인과 같은 흐름에 `trigger_onepick=true`를 붙여 동의 화면에서 고르게 하고(이미 연결된 계정이 있으면 `login_hint`를 넘겨 계정 선택을 건너뛴다), 돌아온 `picked_file_ids`는 드라이브 ID 모양인 것만 200개까지 받는다. 드라이브의 나머지를 앱이 둘러보는 일은 없다.
 - 고를 때마다 새 갱신 토큰이 온다. 새 것만 보관하고 이전 것은 폐기하지 않는다. 폐기는 그 계정에 대한 앱의 허락 전체를 끝내, 전에 고른 파일에도 닿지 못하게 할 수 있다. 폐기는 사람이 누른 연결 끊기 때만 한다.
 - 클라이언트 ID와 비밀값은 빌드가 넣는다. Google은 데스크톱 앱의 비밀값을 비밀로 보지 않는다. 저장소에는 적지 않아, 다른 사람이 소스로 만든 빌드는 이 앱의 Google 등록을 쓰지 않는다.
 - 갱신 토큰은 운영체제 암호화로만 보관한다(`google-drive.json`). 키 제공자의 키와 달리 평문으로 두는 경우가 없다. 암호화를 쓸 수 없으면 저장하지 않고 앱이 켜져 있는 동안만 연결된다. Linux에서는 키링(GNOME 키링·KWallet)이 열쇠를 쥘 때만 암호화로 친다. 키링이 없을 때의 `basic_text`는 프로그램에 든 열쇠라 감싼 모양만 남기 때문이다(`driveTokenSeals`). 접근 토큰은 뒷단 메모리에만 있다. 화면 쪽 창, 터미널 명령어, MCP, 로그에는 어느 토큰도 나가지 않는다.
@@ -149,8 +149,14 @@
 - 사람이 설정의 "AI가 드라이브에서 파일을 찾아 읽기"를 켜 두었을 때만(연결하면 켜짐) 편집기 AI 창에 두 도구가 생긴다. 터미널 명령어, MCP, 에이전트 모드에는 없다.
 - 읽기는 파일을 임시 폴더로 받아 `parseFileToText`로 읽고 지운다. 가리기가 다른 파일 읽기와 같이 적용된다(결정 0016). 읽은 글은 몇 분 동안 뒷단 메모리에만 둔다.
 - 대화에 드라이브에서 읽은 내용이 들어간 뒤로는, 모델이 정한 글을 밖으로 내보내거나 주소로 무언가를 가져오는 도구(웹·이미지 검색, 이미지 생성과 변형, 미디어 분석, 주소로 그림 넣기, 주소로 문서 읽기(`read_url`), 입력의 `url`·`src`에 웹 주소가 든 호출)를 그 대화가 새로 시작될 때까지 거절한다. 문서 속 글에 조종당한 모델이 드라이브 내용을 검색어나 주소에 실어 내보내는 길을 막기 위해서다. 대화가 저장됐다가 다시 열려도 기록에 드라이브 읽기가 있으면 같다.
-- 드라이브에서 첨부는 사람이 Google 선택 창에서 직접 고른 파일만 받는다. 한 번에 20개다. 받은 파일은 임시 폴더(`<temp>/ieumoffice-drive-attach`)에 파일마다 따로 두고, 편집기는 PC 파일 첨부와 같은 창구로 그 경로를 첨부한다. 가리기는 첨부 읽기에서 그대로 적용된다. 일주일 지난 사본은 그 폴더를 처음 쓸 때 지운다. AI가 스스로 읽은 것이 아니므로 바깥 도구를 막지 않는다. PC 파일 첨부와 같은 위험이다.
+- 드라이브에서 첨부는 이미 권한을 받아 둔("고른 파일") 목록을 앱 안의 모달 창(`drive-picker`)으로 보여 주고, 필요할 때만 그 창에서 Google 선택 창을 열어 파일을 더한다. 한 번에 20개다. 뒷단은 그 창이 목록으로 받거나 방금 Google 선택 창에서 받은 드라이브 ID만 허용하고, 내려받기 직전에 연결·학습 확인·무료 AI 거절을 다시 본다. 받은 파일은 임시 폴더(`<temp>/ieumoffice-drive-attach`)에 파일마다 따로 두고, 편집기는 PC 파일 첨부와 같은 창구로 그 경로를 첨부한다. 가리기는 첨부 읽기에서 그대로 적용된다. 일주일 지난 사본은 그 폴더를 처음 쓸 때 지운다. AI가 스스로 읽은 것이 아니므로 바깥 도구를 막지 않는다. PC 파일 첨부와 같은 위험이다.
 - 드라이브 검색어는 쿼리 구조를 바꿀 수 없게 따옴표를 처리해 넣는다. 파일 id는 정해진 글자 모양일 때만 받는다.
+
+## 명령줄 MCP의 로컬 HTTP
+
+새 리비전은 루프백에서만 연다. 서버에 토큰을 설정했다면 탐색부터 파일 요청까지 기존 Bearer 검사를 거친다. 잘못된 요청 출처는 도구 실행 전에 거절하고, 클라이언트가 신고한 이름이나 이전 리비전의 세션 번호로 작업 권한을 얻지 않는다.
+
+새 HTTP의 PPTX 작업은 서버가 발급한 작업 번호로만 이어 간다. 작업 공간의 실제 경로를 사용자 입력으로 열 수 없다. 사용자가 파일 URL을 넘기면 서버의 출처와 발급 번호를 모두 확인한다. 승인된 PDF·EPUB의 원본 업로드가 일반 만료 시각을 넘겼을 때는 같은 원본 번호의 상태 조회만 허용한다.
 
 ## 사용자 MCP 서버 (결정 0100)
 
@@ -159,7 +165,7 @@
 **클라이언트는 앱이다.** 모든 연결은 껍데기 앱 뒷단의 허브(`apps/shell/src/main/mcp-client/`) 한 곳에서 맺는다. 편집기 창과 홈 창은 preload 다리(`window.aiOfficeMcpTools`)로 허브에 묻고, 서버의 주소·열쇠·명령은 보지 못한다. 구독 프로그램에게는 사용자 서버를 주지 않는다. 기본 AI 창에서 프로그램이 가진 도구는 그대로다(0개, 문서 편집 차례는 `StructuredOutput` 하나). 서버의 도구는 앱 도구로 붙고 앱이 실행한다.
 
 - 클라이언트는 아무 능력도 알리지 않는다(`capabilities: {}`). 서버가 sampling(앱에게 AI를 대신 불러 달라는 것), elicitation, roots를 요청하면 거절한다. sampling을 받으면 남의 서버가 사람의 구독을 쓰게 된다(절대 규칙 2와 약관).
-- prompts, resources, 자원 구독은 쓰지 않는다. 결과 가운데 `content`의 글 블록과 `structuredContent`(JSON 글)만 AI에게 넘기고, 그림·소리·자원 링크는 "글이 아닌 내용 n개는 넘기지 않았다"로 바꾼다. 이 거르기와 자르기는 허브가 뒷단에서 두 종류의 서버 모두에 한다. 창과 에이전트 중계에는 거른 글(`{ ok: true, output, isError }`)만 건너가고, 서버가 보낸 그림 자료는 뒷단을 떠나지 않는다.
+- prompts, resources, 자원 구독은 쓰지 않는다. 결과 가운데 `content`의 글 블록과 `structuredContent`(JSON 글)를 AI에게 넘긴다. `image` 블록은 허브가 뒷단에서 실제 그림 바이트(PNG·JPEG·GIF·WebP)와 크기 상한을 확인한 뒤 전용 임시 저장소(`GENERATED_IMAGE_DIR`)에 UUID 이름으로 저장하고, 그 `file://` 주소만 글로 넘긴다. Notion·Canva 프리셋 응답에 든 해당 서비스 공식 호스트의 그림 주소와 내장 Obsidian 볼트 `read_note`가 참조하는 볼트 안 로컬 그림(숨김·심볼릭 링크·하드링크·크기 검사 통과)도 같은 저장소로 내려받아 `file://` 주소로 넘긴다. 편집기 뒷단(`readGeneratedImage`)은 이 저장소 바로 아래의 UUID 그림 파일만 읽으므로 임의 로컬 파일에 닿지 않고, `keepResultsInside`가 켜진 대화에서도 바깥 요청 없이 문서에 그림을 넣을 수 있다. 그림이 아닌 소리·자원 링크·검증에 실패한 항목은 "글이 아닌 내용 n개는 넘기지 않았다"로 바꾼다. 이 거르기와 자르기는 허브가 뒷단에서 모든 서버에 한다. 창과 에이전트 중계에는 거른 글(`{ ok: true, output, isError }`)만 건너간다.
 - 터미널 명령어, 그 MCP 서버, 앱 안 MCP 서버는 사용자 서버를 쓰지 않는다.
 
 **바깥 도구로 친다.** 사용자 MCP 도구는 모두 바깥 도구다(이름의 `mcp__` 앞붙이로 판정, `packages/agent-core`의 `user-mcp/`). 그래서 다음이 그대로 걸린다.
@@ -257,7 +263,7 @@
 - 폴더는 사람이 대화 상자로 고른 절대 경로여야 한다. 드라이브 전체, 사용자 폴더 전체, 아래의 보호 폴더이거나 그것을 품은 폴더는 거절한다.
 - 구독 로그인(`ready`)이거나 사람이 허용한 종량 로그인일 때만 시작한다(`subscriptionConnection`). Codex는 대화를 열기 전에 계정 종류를 다시 읽는다.
 
-**보호 폴더**: `~/.claude`(로그인 저장소 포함), `~/.codex`, `~/.genoffice`, `~/.ieumoffice`, 앱 데이터 폴더(키가 든 `ai-settings.json` 포함). 앱의 판단은 이 경로를 읽거나 쓰는 요청과 이 경로를 적은 명령을 어느 허락 방식에서든 거절한다. Claude에는 같은 경로의 읽기·쓰기 거부 규칙을, Codex에는 권한 프로필의 거부(`deny`) 경로로 함께 준다.
+**보호 폴더**: `~/.claude`(로그인 저장소 포함), `~/.codex`, `~/.gemini`, `~/.genoffice`, `~/.ieumoffice`, 앱 데이터 폴더(키가 든 `ai-settings.json` 포함). 앱의 판단은 이 경로를 읽거나 쓰는 요청과 이 경로를 적은 명령을 어느 허락 방식에서든 거절한다. Claude에는 같은 경로의 읽기·쓰기 거부 규칙을, Codex에는 권한 프로필의 거부(`deny`) 경로로 함께 준다.
 
 **Claude Code**
 
@@ -279,6 +285,15 @@
 - 승인 정책은 묻는 두 방식에서 `untrusted`, "믿고 맡기기"에서 `never`다. `on-request`는 쓰지 않는다. 그 정책에서 허락받은 명령은 격리 밖에서 실행된다(2026-10-15 확인: 허락한 문서 폴더 쓰기가 됐다). `untrusted`에서는 허락받은 명령도 격리 안에서 실행되어 같은 쓰기가 거부됐다. 대화가 요청한 프로필이나 승인 정책과 다르게 열리면 끝낸다.
 - 앱 MCP 서버와 중계 서버에는 `default_tools_approval_mode = "approve"`를 준다. 앱 MCP 서버는 앱이 만든 도구이고 스스로 제한(가리기, 열린 문서만)을 지키기 때문이고, 중계 서버는 허락을 중계가 사람에게 묻기 때문이다(아래 "사용자 MCP 서버 중계"). 이것이 없으면 `never` 정책("믿고 맡기기")에서 Codex가 앱 도구를 묻지 않고 거절한다(2026-10-15 확인).
 - Codex가 보내는 요청 가운데 앱이 답하는 것은 명령·파일 변경 승인(앱의 판단을 거친다)과 앱 MCP 서버와 이번 세션 중계 서버의 도구 호출 확인(MCP elicitation 중 `codex_approval_kind: mcp_tool_call`, 허락. 위 설정이 있으면 보통 오지 않는다)뿐이다. 더 넓은 권한, 질문, 다른 서버의 elicitation, 로그인 토큰 갱신 요청은 거절한다.
+
+**Antigravity (결정 0170)**
+
+- 공식 ACP 클라이언트(`agy acp --process-per-session --sandbox --disable-telemetry --include-default-customizations=false --gemini-dir <세션 격리 폴더>`)로만 실행한다. 한 턴짜리 두뇌 래퍼(`chatForProvider`, 일괄·자동 호출 경로)는 거부한다. `--dangerously-skip-permissions`는 어떤 경로에도 넘기지 않는다.
+- 세션 격리 폴더에 `antigravity-cli/settings.json`(`toolPermission: 'request-review'`, `allowNonWorkspaceAccess: false`, `enableTerminalSandbox: true`)을 써서 사용자 `~/.gemini` 설정·훅·플러그인·MCP를 배제하고, OS 키링 로그인은 앱이 자격 증명에 손대지 않은 채 `agy`가 그대로 쓴다.
+- `session/new`의 `_meta.antigravity.tier`가 소비자 요금제(`g1-*`)일 때만 구독(`ready`)으로 보고, 없거나 알 수 없는 티어는 종량(`metered`)으로 취급해 사용자가 허용하지 않으면 `metered-not-accepted`로 시작을 멈춘다.
+- **에이전트 모드**: 앱 MCP 서버(`ieumoffice-editor`)와 이번 세션의 사용자 MCP 중계 서버를 표준 ACP HTTP `mcpServers`(루프백 주소와 세션 Bearer 토큰)로 전달하고, 모든 `session/request_permission` 요청은 `agentPolicyVerdict`를 거친다. 허용된 앱 MCP·세션 중계 도구 외의 알 수 없는 `mcp_*` 도구는 무조건 거절한다.
+- **기본 AI 창 (2단계)**: 세션마다 루프백 HTTP MCP 서버(`ieumoffice_panel`, `127.0.0.1:0/mcp`, 세션별 24바이트 Bearer 토큰)를 열어 현재 턴의 편집기 도구(`AgentToolDef[]`)만 노출한다. `session/request_permission`은 현재 턴에 등록된 `mcp_ieumoffice_panel_<도구>`만 허용하고(`matchPanelMcpTool`), `agy` 자체 도구(`read_file`, `write_file`, `run_command`, `search_web`, `read_url` 등)와 알 수 없는 `mcp_*`는 무조건 거절한다. 다층 방어로 허용 목록 밖 도구가 `session/update`에서 `completed`로 보고되면 즉시 프로세스 트리를 종료하고 `unsafe-tools`를 던진다. 실제 도구 실행은 원 발신 탭 렌더러(`sender.id` + `requestId` + `callId` 검증)의 `AgentLoop`가 맡아 가리기(`{{label}}`), 되돌리기 스냅샷, 인터넷 스위치, 드라이브 반출 차단, 사용자 MCP 허락 카드를 그대로 적용한다.
+- 상태·모델 목록 조회는 모델 호출 없는 `initialize` + `session/new` 후 `session/close`로 끝내고, 로그아웃은 ACP `logout`(예비 `auth/logout`)을 부른다.
 
 **허락 방식**과 앱의 판단은 `docs/business-rules.md`의 "에이전트 모드"에 있다. 어느 방식에서든 탭에 열린 문서의 파일 쓰기, 프로젝트 폴더 밖 쓰기, 보호 폴더는 거절된다.
 
@@ -490,6 +505,35 @@
 - **주석의 `/Subj` 읽기는 그 창에 허가된 파일만.** 화면의 PDF.js는 주석 제목을 읽지 않으므로, 메인 프로세스가 파일의 주석에서 `/Subj`를 읽어 주는 채널(`pdf:annot-subjects`)이 있다. 그 창에 허가된 경로가 아니면 거절한다.
 - 항목 하나가 파일 하나이고 통째로 원자적으로 쓴다. 앱과 터미널이 같은 항목을 동시에 써도 망가지지 않고 나중에 쓴 쪽이 이긴다. 읽을 수 없는 항목은 없는 것으로 보고 다시 만든다.
 - 브라우저 저장소에는 작업에 고른 페이지 번호(이어하기 제안용)와 보기 설정(구절 점선·핵심 표시 미리 보기·개요 칸을 켜고 끈 상태, 번역 칸 폭과 글자 크기, 새 PDF를 열 때의 보기)만 둔다. 문서 내용은 없다.
+
+## 버전 타임라인, 빠른 전환기, 진단 파일
+
+- **영구 버전 타임라인(`<userData>/version-timeline/`).** HTML·슬라이드·화이트보드의 스냅샷은 앱 데이터 폴더 아래에만 저장하며, 원본 문서 파일이나 사용자 폴더에는 어떤 파일도 쓰지 않는다. 열기 암호가 걸린 `.pptx`(`session.password` 존재 → `OpenResult.encrypted = true`)는 메인 IPC와 렌더러 어댑터 양쪽에서 평문 디스크 저장을 거절하고, 열린 탭 세션 메모리에서만 유지한다. 보관 상한은 문서당 30개·전체 250 MiB·단일 스냅샷 20 MiB이며, 설정 → 일반의 "버전 기록 보관소"에서 일괄 삭제할 수 있다.
+- **전역 빠른 전환기(`Ctrl+Shift+P` / `⌘⇧P`).** 팝업 창 렌더러는 껍데기 뒷단이 직전 조회 응답에서 발급한 항목 ID만 실행 요청(`quick-switcher:execute`)으로 돌려보내며, 뒷단은 직전 목록에 없던 ID나 임의 경로 요청을 거절한다. AI 끄기 상태에서는 AI 관련 명령 항목을 목록에서 뺀다.
+- **편집기의 "다른 문서로 만들기" 브리지.** 홈 전용 `generate:open-with-paths`의 `fromHome` 검사를 그대로 유지한다. 편집기 다음 단계 칩이 부르는 전용 채널(`generate-editor:open-for-current-tab`)은 렌더러에서 경로를 받지 않고, 껍데기 뒷단이 `event.sender`의 실제 열린 탭(또는 떼어 낸 창) 경로를 직접 조회해 만들기 창을 연다.
+- **코딩 에이전트 안내문과 진단 파일(`.zip`).** 설정 → 연동의 안내문 복사와 설정 → 정보의 진단 `.zip` 내보내기는 화이트리스트 직렬화로 제품 버전·OS·아키텍처·화면 언어·구독 상태 코드/버전·허용 필드만 거른 최근 크래시 요약만 담는다. 문서 본문, 파일 경로·이름, 열린 탭, 계정 이메일, API 키·OAuth 토큰, 원문 오류 메시지는 넣지 않으며, 진단 `.zip`은 반드시 미리보기 창에서 포함 항목을 확인한 뒤에만 저장한다.
+
+## AI 문헌 찾기와 참고문헌 확인 상태 규칙
+
+한글 편집기의 참고문헌 서재(`<userData>/hwp-bibliography.json`)와 AI 문헌 찾기 도구(`search_references`, `parse_reference_lines`)는 AI가 없는 문헌을 지어내거나 검증 없이 본문에 인용하는 위험을 막기 위해 다음 규칙을 지킨다.
+
+- **AI가 찾은 문헌은 항상 미확인("확인 필요")으로만 들어간다.** `search_references`는 앱의 기존 웹 검색 경로(`webSearch`)를 거쳐 실제로 돌아온 결과만 후보로 넘긴다. 메인 프로세스의 `addAiBibliographyCandidates`는 호출자가 어떤 값을 넘기든 무조건 `verified: false`, `source: "ai"`로 고정하고, 유효한 `http(s)` 출처 주소가 없는 후보는 거절하며, 출처 주소를 `memo`에 반드시 기록한다.
+- **AI는 문헌을 확인 완료로 바꿀 수 없다.** AI 도구 목록에는 `bibVerify`를 부르거나 `verified: true`로 바꾸는 도구가 없으며, 메인 프로세스 저장소도 `actor: "ai"`의 확인 상태 승격을 코드 수준에서 거부한다(`ai_cannot_verify`). 사람이 참고문헌 탭에서 출처 링크와 서지 정보를 검토하고 직접 확인 버튼을 누른 항목만 `verified: true`가 된다.
+- **미확인 문헌은 인용하거나 참고문헌 목록에 넣지 않는다.** `insert_citation`, `insert_bibliography`, `refresh_bibliography`는 `verified: false` 항목을 만나면 문서를 바꾸지 않고 거절한다(`unverified_entry`).
+- **AI 참고문헌 도구는 해당 차례에 서재 메타데이터를 활성 AI 제공자로 넘긴다.** `list_references`, `audit_citations`, `insert_citation`, `insert_bibliography`, `refresh_bibliography`, `switch_citation_style` 같은 AI 참고문헌 도구를 쓰면, 로컬 서재(`hwp-bibliography.json`) 항목의 제목·저자·연도·출판처·메모·꼬리표·DOI·URL 등 서지 메타데이터가 그 대화 차례의 일부로 활성 AI 제공자에게 전달된다. AI 없이 편집할 때는 서재가 PC 밖으로 나가지 않는다.
+- **`OUTBOUND_TOOLS`에 포함되고 설정 상태를 못 읽으면 닫힌 쪽으로 거절한다.** `search_references`는 `packages/agent-core/src/outbound.ts`의 `OUTBOUND_TOOLS`에 들어 있어, 설정의 "AI가 인터넷 도구 쓰기"가 꺼져 있으면 도구 목록에서 빠지고, 대화에 드라이브 읽기 내용이나 `keepResultsInside`가 켜진 사용자 MCP 결과가 들어오면 웹 검색을 호출하지 않고 거절된다. 설정 상태 브리지가 없거나 조회가 실패하면(예외 또는 `true`가 아닌 값) 허용하지 않고 닫힌 쪽(fail-closed)으로 거절한다. 터미널 명령어(`ieumoffice`)에서는 `search_references`와 `parse_reference_lines`를 열지 않는다(`unsupported`).
+- **가져온 파일과 문서 참고문헌 줄은 신뢰할 수 없는 자료로 다룬다.** `BibTeX`·`RIS`·`CSL JSON` 파일 가져오기 경로는 메인 프로세스 파일 선택 창으로만 받고 크기·항목 상한과 제어 문자 정제를 거친다. `parse_reference_lines`는 사용자가 명시적으로 고른 줄만 받아 구조화 미리보기만 돌려주며, 서재에 직접 쓰지 않는다.
+
+## 한글 스크립트 매크로 (결정 0176)
+
+한글 편집기의 키 매크로·스크립트 매크로는 임의 코드 실행, 무한 반복·메모리 소진, 문서 개체 유실, 악성 문서·공유 파일 유입을 막기 위해 다음 규칙을 지킨다.
+
+- **제한된 동기 해석기만 쓴다.** 매크로 실행은 자체 어휘·구문 분석기와 동기 AST 평가기(`apps/hwp/studio-plugin/macro-interpreter.mjs`)로만 돌린다. `eval`, `Function`, `new Function`, 동적 `import`, `with`, Node `vm` 모듈, 숨은 창 JavaScript 실행은 일절 쓰지 않는다.
+- **엄격한 격리와 상한.** 스크립트가 닿을 수 있는 것은 앱이 명시적으로 건넨 얼린 문서 API(`macro-host.mjs`), 호환 스크립트 객체(`macro-compat.mjs`, `HAction`·`HParameterSet`), 소수의 얼린 내장 보조 함수뿐이다. 파일 시스템, 네트워크, 클립보드, 타이머, IPC, `window`, `globalThis`, `document`에는 닿지 못한다. 스크립트 안의 모든 객체는 프로토타입 없는 빈 객체(`Object.create(null)`)로 만들고, 금지 속성(`constructor`, `__proto__`, `prototype`, `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`, `__lookupSetter__`, `caller`, `callee`, `arguments`)은 점 접근과 계산 속성 접근 모두 거절한다. 실행은 시간(기본 30초), 걸음 수(기본 100,000), 호출 깊이(64), 문자열 길이(1,000,000자), 배열·객체 크기(50,000), 도달 가능 메모리 회계(`maxMemoryBytes`, 기본 64 MiB; 긴 문자열은 생성 단위 정체성으로 추적해 같은 문자열을 여러 곳에서 참조해도 한 번만 센다), 스크립트 크기(256 KiB) 상한으로 묶인다. 문서 입력 `insertText`는 호출당·누적 글자 수 상한을 강제하고, 정규식 검색(`find`/`replaceAll`/`replaceNext`·`HFindReplace.FindRegExp`)은 역추적이 없는 선형 시간 정규식 엔진(Thompson NFA / Pike VM)에 걸음·시간 계량을 적용해 실행하며 역참조(`\1`·`\k<...>`)와 전방·후방 탐색(`(?=...)`·`(?!...)`·`(?<=...)`·`(?<!...)`), 1,000을 넘는 `{n,m}` 반복 횟수를 명시적으로 거절한다(`.*x|a`처럼 앞선 갈래가 끝까지 탐색한 뒤 실패하는 비고정 패턴은 일치 횟수에 따라 제곱 비용이 들 수 있으나 JS `RegExp`와 같으며, 실행 시간·걸음 한도에 걸리면 즉시 중단·롤백하고 정규식 시간 초과 안내를 띄운다). 숨은 방향 제어·폭 없는 문자(`U+202A–U+202E`, `U+2066–U+2069`, `U+200B–U+200F`)는 구문 검사에서 거절한다.
+- **개체 보호와 실패 시 통째 되돌리기.** `runMacro`는 `own = true`로 감싼 단일 `host.transaction('macro', ...)` 안에서 실행되어 실행 취소 한 단계가 되며, 바뀐 내용이 없으면 `tx.markNoOp()`을 불러 실행 취소 단계와 저장 안 됨 표시를 남기지 않는다. 실행이 성공하고 실제로 문서가 바뀌었을 때(`result.ok && result.changed`)만 `foreign += 1`을 올려 사람의 편집으로 기록한다. 편집기 UI 명령(`automation.execute`) 대신 엔진 호출만 쓰며, `agent-plugin.mjs`의 `keepingObjects` 래퍼를 부르는 대신 매크로 호스트 자체의 실행 전·후 개체·메모 스냅샷 비교 검사(`captureProtectionSnapshot`)를 같은 단일 트랜잭션 안에서 수행한다. 매크로 문서 API(`deleteBackward`/`deleteForward`)와 키 매크로 기록기는 동일한 보호 개체·메모 삭제 판정 함수를 공유해 문단 안 인접 개체뿐 아니라 문단 경계를 넘어 합쳐지는 삭제(예: 표 앞 문단 끝 `Delete`, 표 뒤 문단 처음 `Backspace`)까지 일치하게 막으며, 키 이동은 이동 전·후 위치를 모두 확인해 본문 밖(표 칸·글상자·각주·머리말 등)에서 빠져나오거나 들어가는 이동도 기록하지 않고 안내한다. 문법·실행 오류, 미지원 동작(`Undo`·`Redo` 포함), 한도 초과, 개체·메모 손실이 생기면 트랜잭션 전체를 되돌린다.
+- **문서 안 매크로는 읽지도 실행하지도 않는다.** `.hwp`·`.hwpx` 문서에 들어 있는 매크로는 열거나 실행하지 않는다. 매크로는 앱 데이터 폴더의 `<userData>/hwp-macros.json`(최대 2 MiB)에만 저장한다. 모든 `hwp:macros-*` IPC 창구는 `hwpViews.has(e.sender.id)`를 확인하고, 쓰기는 임시 파일(`wx`, `flush`) 교체로 원자적으로 처리하며, 저장 파일이 손상되었거나 상한을 넘으면 `.corrupt-<시각>` 사본을 남기고 모든 쓰기를 거절한다.
+- **가져온 `.ieummacro` 파일은 신뢰할 수 없는 입력이다.** 내보내기·가져오기 경로는 메인 프로세스 파일 대화상자에서만 고르며 렌더러가 임의 경로를 넘기지 못한다. 가져오는 파일은 크기 상한(256 KiB), NUL 바이트·UTF-8 검사, 머리말 형식 검증, 구문 검사를 거친 뒤 스크립트 전문을 그대로 화면에 보여 주고(방향 제어·폭 없는 문자는 `[U+XXXX]`로 드러내고 경고 표시) 사람이 확인해야 저장된다. 저장하기 전에는 실행할 수 없으며, 파일에 `@slot`이 들어 있더라도 절대 물려받지 않고 `slot: null`로만 저장해 기존 단축키 슬롯 탈취를 막는다.
+- **"AI에게 쓰게 하기"는 공용 문지기를 거치고 자동 실행하지 않는다.** 매크로 편집 창의 AI 초안 기능은 공용 AI 창구·제공자 선택 규칙·보내기 전 판단을 따르므로 사용자가 고르지 않은 요금 경로로 바뀌지 않는다. 사용자가 적은 설명과 매크로 문법·API 안내만 보내며, 열려 있는 문서 내용은 보내지 않는다. AI가 돌려준 초안은 스크립트 입력 칸에만 들어가고 자동으로 저장되거나 실행되지 않는다. AI 끄기 상태에서는 이 기능을 숨긴다.
 
 ## 설치 파일
 

@@ -3,6 +3,8 @@ import type { Lang } from '@genoffice/i18n'
 import type { AiSettings, AiStreamChunk, AiStreamRequest } from '@genoffice/ai-provider'
 import type { SubscriptionApi } from './subscription-api'
 import type { PrintLayoutBridge } from '@genoffice/electron-utils/print-layout-bridge'
+import type { PrintDuplex, PrintJobOptions, PrinterInfo } from '@genoffice/electron-utils/print-job'
+export type { PrintDuplex, PrintJobOptions, PrinterInfo }
 import type { DocumentTree, InlineRun } from '../../../../packages/pdf-structure/src/tree/types'
 import type { PageFingerprint } from '../../../../packages/pdf-structure/src/tree/extract'
 import type { MarkdownWarning } from '../../../../packages/pdf-structure/src/markdown/write'
@@ -28,16 +30,43 @@ import type {
   PassageCardInput,
 } from '../../../../packages/pdf-structure/src/store/reading'
 import type { TranslationBlockKey } from '../../../../packages/pdf-structure/src/store/keys'
+import type {
+  SplitBookmarkEntry,
+  SplitFixedKind,
+  SplitMode,
+  SplitNamingPattern,
+  SplitOutputOptions,
+  SplitPartPlan,
+  SplitPlanRequest,
+  SplitRange,
+  SplitSizeUnit,
+} from './split-plan'
+export type {
+  SplitBookmarkEntry,
+  SplitFixedKind,
+  SplitMode,
+  SplitNamingPattern,
+  SplitOutputOptions,
+  SplitPartPlan,
+  SplitPlanRequest,
+  SplitRange,
+  SplitSizeUnit,
+}
 
 /**
  * The PDF tools window's tasks the ribbon's "PDF tools" menu opens with the
  * view's file (decision 0030); the shell checks the name again.
  */
 export const PDF_TOOLS_HANDOFF = [
+  'organize',
+  'interleave',
   'blankPages',
   'duplex',
   'overlay',
   'stripAnnots',
+  'ocr',
+  'pdfToImages',
+  'convertFromPdf',
   'toText',
   'compress',
   'encrypt',
@@ -78,6 +107,10 @@ export const PDF_CHANNELS = {
   reduceFileSize: 'pdf:reduce-file-size',
   insertBlankPage: 'pdf:insert-blank-page',
   splitPdf: 'pdf:split-pdf',
+  splitPdfProgress: 'pdf:split-pdf-progress',
+  splitPdfCancel: 'pdf:split-pdf-cancel',
+  splitDialogRequest: 'pdf:split-dialog-request',
+  takeSplitDialogRequest: 'pdf:take-split-dialog-request',
   mergePdf: 'pdf:merge-pdf',
   mergePages: 'pdf:merge-pages',
   replacePages: 'pdf:replace-pages',
@@ -461,6 +494,8 @@ export interface AnnotDeleteInput {
   /** PDF object number (pdf.js annotation id "123R" → 123) */
   objNum: number
   subtype: MarkupType | 'note' | 'polygon'
+  /** Text-markup geometry when rect reflects a synthesized viewer appearance. */
+  quadPoints?: number[]
   /** Annotation /Rect in PDF user space, for fallback matching */
   rect: [number, number, number, number]
   /** /Contents to match. Required identity for notes: every comment of a thread shares
@@ -468,20 +503,26 @@ export interface AnnotDeleteInput {
   contents?: string
 }
 
-/** Reply target: a note (Text) annotation saved in the file. The object number is only a
+/** Reply target: a Text or supported text-markup comment saved in the file. The object number is only a
     lookup hint — pdfium stages that run before pdf-lib may renumber objects — so the
     parent is confirmed by rect + contents at write time. */
 export interface NoteReplyTarget {
+  /** Absent for legacy Text comments. */
+  subtype?: MarkupType | 'note'
+  quadPoints?: number[]
   objNum: number
   rect: [number, number, number, number]
   contents: string
 }
 
-/** Rewrite the /Contents of a note (Text) annotation saved in the file, in place —
+/** Rewrite the /Contents of a Text or supported text-markup comment saved in the file, in place —
     the object keeps its number so saved replies' /IRT chains stay intact (unlike
     delete + re-add). Identity matches like NoteReplyTarget: rect + current contents,
     with the object number as a tie-break hint. */
 export interface NoteEditInput {
+  /** Absent for legacy Text comments. */
+  subtype?: MarkupType | 'note'
+  quadPoints?: number[]
   pageIndex: number
   objNum: number
   rect: [number, number, number, number]
@@ -692,6 +733,23 @@ export interface TextInsertInput {
   align?: 'left' | 'center' | 'right'
   /** Final displayed page rotation; insertion matrix counter-rotates text into screen space. */
   rotate?: number
+  /** Selection-level styles: [start,end) code-unit ranges into text, ascending and
+      non-overlapping (a line break counts as one unit). Each present field overrides the
+      whole-insert value (color / font / fontSize / bold / italic) for its range;
+      each line splits into one text object per distinct style. */
+  styleRuns?: {
+    start: number
+    end: number
+    color?: [number, number, number]
+    font?: string
+    size?: number
+    bold?: boolean
+    italic?: boolean
+  }[]
+  /** Stretch or squeeze every line horizontally to exactly this many pt. The OCR
+      bake fits each run to its recognized box, so selections and search hits sit
+      on the scan's ink instead of a font's natural width. */
+  fitWidth?: number
   /** PDF text render mode 3 — present, selectable and searchable, never painted.
       The OCR bake layer's inserts: white glyphs would still show on grey paper,
       photos and dark headers, and light up under selection. */
@@ -702,6 +760,10 @@ export interface TextInsertInput {
 export interface TextEditValidation {
   /** null = the edit would apply; string = reason it would be skipped */
   reason: string | null
+  /** The run (or, when it did not match, every text object under the edit rect) is
+      drawn invisible (render mode 3): an OCR layer over a page picture. Rewriting or
+      moving it changes nothing visible, so editors patch the picture instead. */
+  invisible?: true
   /** Ink bounds [x1,y1,x2,y2] of the matched text objects (PDF user space). The renderer's
       edit rect is a pdf.js layout box (font metrics); glyph ink can poke out of it, so the
       preview cover must use the engine's real bounds or remnants of the old run show through */
@@ -764,6 +826,10 @@ export type ImageEditInput =
       /** Final display rotation of the page (0/90/180/270); the image content is
           counter-rotated so it shows upright on rotated pages */
       rotate?: number
+      /** Place it right above the topmost picture under rect, whatever the page
+          draws before or after that picture (a scan's ink patch: over the scan,
+          under any text). `layer` applies when no picture lies under rect. */
+      overPicture?: true
     }
   | {
       kind: 'transformImage'
@@ -1129,16 +1195,27 @@ export interface InsertBlankPageRequest {
 
 export type InsertBlankPageResult = { ok: true } | { ok: false; error: string }
 
-/** Split the file into chunks of chunkSize pages: main shows a folder picker and writes one PDF per chunk */
+/** Split the file by plan (ranges, fixed, bookmarks, maxSize) or legacy chunkSize */
 export interface SplitPdfRequest {
   path: string
-  chunkSize: number
-  /** Base for output file names: <baseName>-1.pdf, <baseName>-2.pdf, … */
+  /** Legacy fixed chunk size (kept for AI tool and backwards compatibility) */
+  chunkSize?: number
+  /** Structured split plan (ranges, fixed, bookmarks, maxSize) */
+  plan?: SplitPlanRequest
+  /** Base for output file names */
   baseName: string
+  /** Output naming pattern and subfolder options */
+  output?: SplitOutputOptions
 }
 
 export type SplitPdfResult =
-  | { ok: true; savedDir: string; count: number }
+  | {
+      ok: true
+      savedDir: string
+      count: number
+      firstPath?: string
+      oversizedPages?: number[]
+    }
   | { ok: true; canceled: true }
   | { ok: false; error: string }
 
@@ -1875,6 +1952,10 @@ export interface PdfApi {
   copiedPageCount?(): Promise<number>
   insertBlankPage(request: InsertBlankPageRequest): Promise<InsertBlankPageResult>
   splitPdf(request: SplitPdfRequest): Promise<SplitPdfResult>
+  cancelSplitPdf?(): Promise<void>
+  onSplitPdfProgress?(handler: (progress: { done: number; total: number }) => void): () => void
+  onSplitDialogRequest?(handler: () => void): () => void
+  takeSplitDialogRequest?(): Promise<boolean>
   mergePdf(request: MergePdfRequest): Promise<MergePdfResult>
   mergePages(request: MergePagesRequest): Promise<MergePagesResult>
   replacePages(request: ReplacePagesRequest): Promise<ReplacePagesResult>

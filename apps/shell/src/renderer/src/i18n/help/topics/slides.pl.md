@@ -56,6 +56,8 @@ Menu zależy od miejsca, w którym klikniesz prawym przyciskiem:
 - Dalej możesz dopracowywać materiał panelem AI.
 - Prawy przycisk na zaznaczeniu tekstu lub elemencie obraz/wideo/audio ▸ **Ukryj zaznaczenie przed AI** chowa go przed oczami modelu (szczegóły w rozdziale o panelu AI); slajd z ukrytą treścią pomija automatyczne sprawdzanie zrzutem.
 
+- Otwórz **Szablon** w asystencie AI i wyszukaj według nazwy lub filtruj według celu. Obejrzyj slajd tytułowy, treść i tabelę lub diagram, a następnie wybierz **Użyj tego stylu** dla kolejnych slajdów generowanych przez AI.
+
 ## Pokaz i eksport
 
 - **Eksportuj jako PDF**: rasteryzacja strona po stronie w ukrytym oknie, z paskiem postępu i zabezpieczeniem czasowym dla dużych prezentacji.
