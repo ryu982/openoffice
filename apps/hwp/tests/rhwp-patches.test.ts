@@ -1845,3 +1845,38 @@ describe('rhwp level and style key patches', () => {
     expect(patched).not.toContain('this.paraLevelSelect.value = String(p.paraLevel ?? 0);')
   })
 })
+
+describe('rhwp style move patches', () => {
+  it('adds the two move buttons after delete, and their handler', () => {
+    expect(STUDIO_PATCHES).toContain('studio-style-move')
+    const source = [
+      "import { t } from '../i18n/index.ts';",
+      '    iconBar.appendChild(btnDelete);',
+      '  private handleDelete(): void {',
+      '',
+    ].join('\n')
+    const patched = applyPatch('studio-style-move', source)
+    expect(patched).toContain(
+      `import { moveStyleInList, styleMoveLabels } from '${HANCOM_KEYS_MODULE}';`,
+    )
+    expect(patched.indexOf('iconBar.appendChild(btnMoveUp);')).toBeGreaterThan(
+      patched.indexOf('iconBar.appendChild(btnDelete);'),
+    )
+    expect(patched.indexOf('iconBar.appendChild(btnMoveDown);')).toBeGreaterThan(
+      patched.indexOf('iconBar.appendChild(btnMoveUp);'),
+    )
+    expect(patched).toContain('  private ieumMoveStyle(step: number): void {')
+    // the moved style stays the selected one
+    expect(patched).toContain('    this.selectedId = moved;')
+    expect(patched.match(/private handleDelete\(\): void \{/g)).toHaveLength(1)
+  })
+
+  it('gives the bridge the engine call of patch 0063', () => {
+    expect(STUDIO_PATCHES).toContain('studio-style-move-bridge')
+    const source = '  deleteStyle(styleId: number): boolean {\n'
+    const patched = applyPatch('studio-style-move-bridge', source)
+    expect(patched).toContain('  moveStyle(from: number, to: number): boolean {')
+    expect(patched).toContain('return (this.doc as any).moveStyle(from, to);')
+    expect(patched).toContain('  deleteStyle(styleId: number): boolean {')
+  })
+})

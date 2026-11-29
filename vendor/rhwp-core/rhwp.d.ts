@@ -2164,6 +2164,18 @@ export class HwpDocument {
      */
     moveLineEndpointEx(options_json: string): string;
     /**
+     * [ieum] 스타일을 목록의 다른 자리로 옮긴다(한컴 스타일 창의 한 줄 위로/아래로).
+     *
+     * `from`의 스타일을 빼서 `to` 자리에 넣는다. 그 사이의 스타일은 한 칸씩 밀리고, 옮겨진
+     * 번호를 가리키던 모든 참조(문단·덧말·바탕쪽·메모·다른 스타일의 다음 스타일)를 함께 고친다.
+     * 스타일의 이름과 모양, 그 스타일을 쓰는 문단의 모양은 바뀌지 않는다. 바뀌는 것은 번호뿐이다.
+     *
+     * 바탕글(0번)은 옮기지 않고 그 자리로도 옮기지 않는다. 지운 스타일의 문단이 0번으로 가기
+     * 때문이다. 문단은 스타일 번호를 1바이트로 저장하므로 256개를 넘긴 목록도 옮기지 않는다.
+     * 반환값: 옮겼으면(또는 이미 그 자리면) true, 번호가 범위를 벗어나면 false.
+     */
+    moveStyle(from: number, to: number): boolean;
+    /**
      * 표의 위치 오프셋(vertical_offset, horizontal_offset)을 이동한다.
      *
      * delta_h, delta_v: HWPUNIT 단위 이동량 (양수=오른쪽/아래, 음수=왼쪽/위)
@@ -3686,6 +3698,7 @@ export interface InitOutput {
     readonly hwpdocument_moveInlineControl: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly hwpdocument_moveLineEndpoint: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly hwpdocument_moveLineEndpointEx: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly hwpdocument_moveStyle: (a: number, b: number, c: number) => number;
     readonly hwpdocument_moveTableOffset: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly hwpdocument_moveVertical: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
     readonly hwpdocument_moveVerticalByPath: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];

@@ -874,6 +874,59 @@ export function styleKeyLabel(index) {
     : ''
 }
 
+/** The style dialog's two move buttons, in the studio's language: [up, down]. */
+export function styleMoveLabels() {
+  return koreanUi ? ['한 줄 위로 이동', '한 줄 아래로 이동'] : ['Move Up', 'Move Down']
+}
+
+/**
+ * Hangul's 한 줄 위로/아래로 in the style dialog: the style moves one place in the document's
+ * style list (step -1 up, 1 down), and with it the key that applies it (Ctrl+1..0 reach the
+ * first ten). Only the styles' numbers change; the engine moves every reference along, so
+ * each paragraph keeps its style and its look. One undo step, like the dialog's delete.
+ *
+ * 바탕글 stays first: a deleted style's paragraphs go to the first style.
+ *
+ * @returns {number | null} the style's new number, or null when it did not move
+ */
+export function moveStyleInList(wasm, services, eventBus, styleId, step) {
+  if (!wasm || !Number.isInteger(styleId) || (step !== 1 && step !== -1)) return null
+  try {
+    const count = wasm.getStyleList().length
+    const to = styleId + step
+    if (styleId === 0 || to === 0) {
+      if (styleId < count) {
+        tellUser(
+          koreanUi
+            ? '바탕글은 스타일 목록의 첫 자리에 둡니다.'
+            : 'The first style keeps its place at the top of the list.',
+        )
+      }
+      return null
+    }
+    if (styleId < 0 || styleId >= count || to >= count) return null
+    const ih = services?.getInputHandler?.()
+    if (ih) {
+      ih.executeOperation({
+        kind: 'snapshot',
+        operationType: 'moveStyle',
+        operation: (bridge) => {
+          // nothing moved is no entry in the undo history
+          if (!bridge.moveStyle(styleId, to)) throw new Error('the style did not move')
+          return ih.getPosition()
+        },
+      })
+    } else {
+      if (!wasm.moveStyle(styleId, to)) return null
+      eventBus?.emit?.('document-changed')
+    }
+    return to
+  } catch (err) {
+    console.warn('[hancom-keys] moveStyleInList failed:', err)
+    return null
+  }
+}
+
 /**
  * Shows each style's key beside its name in the toolbar's style list while the list is in
  * use. The names themselves stay as they are (an option's label, not its text): the closed

@@ -771,6 +771,63 @@ const PATCHES = {
       },
     ],
   },
+  'studio-style-move': {
+    file: /[\\/]rhwp-studio[\\/]src[\\/]ui[\\/]style-dialog\.ts$/,
+    // Hangul's 한 줄 위로/아래로 beside add, edit and delete (moveStyleInList in hancom-keys.mjs)
+    edits: [
+      {
+        find: "import { t } from '../i18n/index.ts';",
+        replace:
+          "import { t } from '../i18n/index.ts';\n" +
+          `import { moveStyleInList, styleMoveLabels } from '${HANCOM_KEYS_MODULE}';`,
+      },
+      {
+        find: '    iconBar.appendChild(btnDelete);',
+        replace: [
+          '    iconBar.appendChild(btnDelete);',
+          '    const ieumMoveLabels = styleMoveLabels();',
+          "    const btnMoveUp = this.createIconBtn('▲', ieumMoveLabels[0], () => this.ieumMoveStyle(-1));",
+          "    const btnMoveDown = this.createIconBtn('▼', ieumMoveLabels[1], () => this.ieumMoveStyle(1));",
+          "    btnMoveUp.dataset.ieumStyleMove = 'up';",
+          "    btnMoveDown.dataset.ieumStyleMove = 'down';",
+          "    btnMoveUp.style.marginLeft = '8px';",
+          "    btnMoveUp.style.fontSize = btnMoveDown.style.fontSize = '11px';",
+          '    iconBar.appendChild(btnMoveUp);',
+          '    iconBar.appendChild(btnMoveDown);',
+        ].join('\n'),
+      },
+      {
+        find: '  private handleDelete(): void {',
+        replace: [
+          '  private ieumMoveStyle(step: number): void {',
+          '    const moved = moveStyleInList(this.wasm, this.services, this.eventBus, this.selectedId, step);',
+          '    if (moved === null) return;',
+          '    this.selectedId = moved;',
+          '    this.loadStyles();',
+          '    this.updateInfo();',
+          "    this.styleList.querySelector('.sd-selected')?.scrollIntoView({ block: 'nearest' });",
+          '  }',
+          '',
+          '  private handleDelete(): void {',
+        ].join('\n'),
+      },
+    ],
+  },
+  'studio-style-move-bridge': {
+    file: /[\\/]rhwp-studio[\\/]src[\\/]core[\\/]wasm-bridge\.ts$/,
+    // the engine call of vendor/rhwp-core patch 0063, beside the bridge's other style calls
+    find: '  deleteStyle(styleId: number): boolean {',
+    replace: [
+      '  /** Moves a style to another place in the style list; every reference moves with it. */',
+      '  moveStyle(from: number, to: number): boolean {',
+      "    if (!this.doc) throw new Error('문서가 로드되지 않았습니다');",
+      '    // eslint-disable-next-line @typescript-eslint/no-explicit-any',
+      '    return (this.doc as any).moveStyle(from, to);',
+      '  }',
+      '',
+      '  deleteStyle(styleId: number): boolean {',
+    ].join('\n'),
+  },
   'studio-para-level-kept': {
     file: /[\\/]rhwp-studio[\\/]src[\\/]ui[\\/]para-shape-dialog\.ts$/,
     // the level box lists seven levels; a paragraph at 8 to 10 showed an empty box, and OK
@@ -3365,6 +3422,8 @@ export const STUDIO_PATCHES = /** @type {const} */ ([
   'studio-hancom-page-number',
   'studio-head-level',
   'studio-style-keys',
+  'studio-style-move',
+  'studio-style-move-bridge',
   'studio-para-level-kept',
   'studio-quick-correct',
   'studio-format-copy-safety',
@@ -3573,6 +3632,8 @@ export const hancomHooks = [
       'applyStyle(styleId: number): void',
       // 한 수준 증가/감소 on the caret's or the selection's paragraphs (changeHeadLevel)
       'private getParaFormatTargetsAtCursor(): ParaFormatTarget[]',
+      // the caret a style move leaves where it was (moveStyleInList)
+      'getPosition(): { sectionIndex: number; paragraphIndex: number; charOffset: number }',
       'executeOperation(desc: OperationDescriptor): void',
       'updateCellSelection(',
       'private cellSelectionRenderer: CellSelectionRenderer | null',
