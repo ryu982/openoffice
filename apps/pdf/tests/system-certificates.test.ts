@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import forge from 'node-forge'
@@ -198,16 +198,23 @@ describe.skipIf(!hasNss || process.platform !== 'linux')('against a real NSS dat
   }, 60_000)
 
   it('leaves no key material behind in the temp directory', async () => {
-    const before = new Set(
-      (await import('node:fs'))
-        .readdirSync(tmpdir())
-        .filter((n) => n.startsWith('genoffice-cert-')),
-    )
-    const listing = await listSystemCertificates(undefined, env())
-    await exportSystemCertificate(listing.certs[0]!.ref, undefined, env())
-    const after = (await import('node:fs'))
-      .readdirSync(tmpdir())
-      .filter((n) => n.startsWith('genoffice-cert-') && !before.has(n))
-    expect(after).toEqual([])
+    // A temp directory of this test's own. The shared one is not this test's alone: other
+    // test files run at the same time, and system-certificates-concurrency makes scratch
+    // directories of the same name there, so one of theirs seen between the two looks
+    // read as one left behind.
+    const scratch = mkdtempSync(join(tmpdir(), 'nss-tmp-'))
+    const shared = process.env.TMPDIR
+    process.env.TMPDIR = scratch
+    try {
+      expect(tmpdir()).toBe(scratch)
+      const listing = await listSystemCertificates(undefined, env())
+      await exportSystemCertificate(listing.certs[0]!.ref, undefined, env())
+      const left = readdirSync(scratch).filter((n) => n.startsWith('genoffice-cert-'))
+      expect(left).toEqual([])
+    } finally {
+      if (shared === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = shared
+      rmSync(scratch, { recursive: true, force: true })
+    }
   }, 60_000)
 })
