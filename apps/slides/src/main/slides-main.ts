@@ -36,6 +36,7 @@ import { exportSlidesPdf } from './pdf-export'
 import { printSlidesHtml, slidesPrintHtml, slidesPrintJobPdf } from './print-window'
 import {
   ensurePrintLayoutIpc,
+  imageSaveDialogSpec,
   LABEL_SPEC_FILE_NAME,
   registerPrintLayoutIpc,
 } from '@genoffice/electron-utils/print-arranged'
@@ -69,6 +70,7 @@ import {
   isUntitledIdentity,
   newUntitledRecoveryId,
   readBodyCapped,
+  sharedPathGrants,
   registerRecoveryEditor,
   resolveRecoveryOnOpen,
   type RecoveryDeleteReason,
@@ -332,6 +334,7 @@ const lastSlidePaste = new Map<number, { afterIndex: number; undoLen: number; ch
 // by slides:local-page-generate are readable (the renderer can't point the reader at arbitrary files)
 const CLOUD_PAGE_PREFIX = 'cloudpptx:'
 const issuedCloudPages = new Set<string>()
+import { isSlidesScreenRecordingSource } from './display-media-gate'
 import { registerPresenterIpc } from './presenter-show'
 import { registerAttachmentIpc } from './attachments-ipc'
 import { registerGenerateHandoffIpc } from './generate-handoff-ipc'
@@ -1229,6 +1232,7 @@ async function openAndBuild(
       slides: buildAllRenderSlides(existing.opened, fitWidthPx),
       size: { cx: existing.opened.deck.size.cx, cy: existing.opened.deck.size.cy },
       defaultFont: deckDefaultFont(existing.opened),
+      ...(existing.password !== undefined ? { encrypted: true } : {}),
     }
   }
   const raw = unlocked?.bytes ?? (await readFile(path))
@@ -1286,6 +1290,7 @@ async function openAndBuild(
     slides,
     size: { cx: opened.deck.size.cx, cy: opened.deck.size.cy },
     defaultFont: deckDefaultFont(opened),
+    ...(unlocked !== undefined ? { encrypted: true } : {}),
   }
 }
 
@@ -1684,7 +1689,11 @@ export function registerSlidesIpc(): void {
     })
     try {
       electronSession.defaultSession.setDisplayMediaRequestHandler(
-        (_request, callback) => {
+        (request, callback) => {
+          if (!isSlidesScreenRecordingSource(request.frame?.url, runtime.rendererDevUrl)) {
+            callback({})
+            return
+          }
           desktopCapturer
             .getSources({ types: ['screen', 'window'] })
             .then((sources) => {
@@ -1782,6 +1791,9 @@ export function registerSlidesIpc(): void {
 
   ipcMain.handle('slides:open-path', async (e, path: string, fitWidthPx: number) => {
     if (!path || !existsSync(path)) return null
+    // renderer-facing open channel: a deck this view's user put in front of
+    // the app (dropped — the preload bridge records it) or opened before.
+    if (process.env.GENOFFICE_E2E !== '1' && !sharedPathGrants().has(e.sender.id, path)) return null
     if (handOffLegacyPpt(path)) return null
     const prepared = await preparePptxOpen(path)
     if (prepared === 'rejected') return null
@@ -1841,6 +1853,7 @@ export function registerSlidesIpc(): void {
         slides: buildAllRenderSlides(session.opened, fitWidthPx),
         size: { cx: session.opened.deck.size.cx, cy: session.opened.deck.size.cy },
         defaultFont: deckDefaultFont(session.opened),
+        ...(session.password !== undefined ? { encrypted: true } : {}),
       } satisfies OpenResult
     }
     return null
@@ -4361,11 +4374,19 @@ export function registerSlidesIpc(): void {
   })
 
   // Media recorded by the renderer (screen-recording webm) or dropped on the canvas: placed like an inserted file
-  ipcMain.handle('slides:add-media-bytes', async (e, op: AddMediaBytesOp) => {
-    const session = sessions.get(e.sender.id)
+  ipcMain.handle('slides:add-media-bytes', async (event, op: AddMediaBytesOp) => {
+    const session = sessions.get(event.sender.id)
     if (!session || !session.opened.deck.slides[op.slideIndex]) return null
     let bytes: Uint8Array
     try {
+      if (
+        'path' in op &&
+        // canvas media drops are OS drops: the preload bridge records their
+        // paths in the ledger, and the embed verifies against it
+        !sharedPathGrants().has(event.sender.id, op.path)
+      ) {
+        return null
+      }
       bytes =
         'path' in op
           ? new Uint8Array(await readFile(op.path))
@@ -4859,6 +4880,35 @@ export function registerSlidesIpc(): void {
     return buildAllRenderSlides(session.opened, session.fitWidthPx)
   })
 
+  ipcMain.handle('slides:timeline-restore-bytes', async (e, raw: unknown) => {
+    const session = sessions.get(e.sender.id)
+    if (!session || session.masterEdit || session.historyBatch) return null
+    const bytes =
+      raw instanceof Uint8Array
+        ? raw
+        : ArrayBuffer.isView(raw)
+          ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+          : null
+    if (!bytes || bytes.byteLength === 0) return null
+    try {
+      const opened = await openPptx(bytes)
+      settleStaleHistoryBatch(session)
+      session.undoStack.push(takeSnapshot(session))
+      session.redoStack.length = 0
+      restoreSnapshot(session, {
+        slides: opened.deck.slides,
+        entries: new Map(opened.archive.entries),
+        size: { ...opened.deck.size },
+        metaDirty: true,
+      })
+      scheduleHistoryNotify(session)
+      scheduleDeckBroadcast(session)
+      return buildAllRenderSlides(session.opened, session.fitWidthPx)
+    } catch {
+      return null
+    }
+  })
+
   // Which AI rollback points are still in the ring: the panel tells a point
   // pushed out by newer runs from one that only cannot be used right now
   ipcMain.handle('slides:ai-snapshot-alive', (e, ids: unknown) => {
@@ -5210,6 +5260,25 @@ export function registerSlidesIpc(): void {
           title: tm('dlgExportPdf'),
           defaultPath: `${name}.pdf`,
           filters: [{ name: 'PDF', extensions: ['pdf'] }],
+        },
+        getDraftsDir(),
+      )
+      return r.canceled || !r.filePath ? null : r.filePath
+    },
+    pickImageSavePath: async (e, _editor, image) => {
+      const session = sessions.get(e.sender.id)
+      const name = session?.path
+        ? basename(session.path).replace(/\.pptx$/i, '')
+        : session
+          ? untitledRecoveryTitle(session)
+          : tm('untitledDeck')
+      const spec = imageSaveDialogSpec(name, image)
+      const r = await showSaveDialogWithMemory(
+        dialog,
+        dialogParent(),
+        {
+          defaultPath: spec.defaultFileName,
+          filters: spec.filters,
         },
         getDraftsDir(),
       )

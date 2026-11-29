@@ -56,6 +56,8 @@ Le menu dépend de l’endroit du clic droit:
 - Continuez à ajuster ensuite avec le panneau IA.
 - Clic droit sur une sélection de texte ou un élément image/vidéo/audio ▸ **Masquer la sélection à l'IA** la soustrait aux yeux du modèle (détails au chapitre du panneau IA) ; une diapositive au contenu masqué saute le contrôle automatique par capture.
 
+- Dans l’assistant IA, ouvrez **Modèle** et recherchez par nom ou filtrez par usage. Prévisualisez la couverture, le contenu et le tableau ou le diagramme, puis choisissez **Utiliser ce style** pour les prochaines diapositives générées.
+
 ## Présentation et export
 
 - **Exporter en PDF**: rastérisation page par page dans une fenêtre masquée, avec progression et garde-fou de délai pour les gros diaporamas.

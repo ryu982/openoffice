@@ -56,6 +56,8 @@ Menü sağ tıkladığınız yeri izler:
 - Sonrasında AI paneliyle ayarlamaya devam edin.
 - Bir metin seçimine ya da bir resim/video/ses öğesine sağ tıklayın ▸ **Seçimi AI'dan gizle** ile onu modelin gözünden uzak tutun (ayrıntılar AI paneli bölümünde); gizli içeriği olan bir slayt otomatik ekran görüntüsü denetimini atlar.
 
+- Yapay zekâ asistanında **Şablon** bölümünü açın, ada göre arayın veya amaca göre filtreleyin. Kapak, içerik ve tablo ya da diyagramı önizleyin, ardından yapay zekânın oluşturacağı sonraki slaytlar için **Bu stili kullan** seçeneğini seçin.
+
 ## Sunma ve dışa aktarma
 
 - **PDF'e dışa aktar**: gizli bir pencerede sayfa sayfa rasterleştirme, ilerleme ve büyük sunular için zaman aşımı gözcüsüyle.

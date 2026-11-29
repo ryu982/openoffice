@@ -56,6 +56,8 @@ Il menu cambia in base al punto in cui fai clic destro:
 - Continua a mettere a punto con il pannello IA.
 - Clic destro su una selezione di testo o su un elemento immagine/video/audio ▸ **Nascondi la selezione all'IA** la toglie dagli occhi del modello (dettagli nel capitolo del pannello IA); una diapositiva con contenuto nascosto salta il controllo automatico via screenshot.
 
+- Apri **Modello** nell’assistente IA e cerca per nome o filtra per finalità. Controlla le anteprime di copertina, contenuto e tabella o diagramma, quindi scegli **Usa questo stile** per le prossime diapositive generate dall’IA.
+
 ## Presentare ed esportare
 
 - **Esporta in PDF**: rasterizzazione pagina per pagina in una finestra nascosta, con avanzamento e un controllo di timeout per presentazioni molto grandi.

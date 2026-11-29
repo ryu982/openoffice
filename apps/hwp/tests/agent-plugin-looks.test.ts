@@ -3808,14 +3808,29 @@ describe('removing what follows a table', () => {
   })
 
   it('removes the title line of a table of contents once its table is gone', () => {
-    const { plugin, doc } = open(
-      blank(['보고서 제목', '1. 추진 배경', '배경 글입니다.', '2. 추진 계획', '계획 글입니다.']),
-    )
-    plugin.insertTitleBox('보고서 제목', null, { look: 'box' })
-    plugin.insertToc('1. 추진 배경', null, 'before', '차 례', [
-      { find: '1. 추진 배경', level: 1 },
-      { find: '2. 추진 계획', level: 1 },
+    const start = blank([
+      '보고서 제목',
+      '1. 추진 배경',
+      '배경 글입니다.',
+      '2. 추진 계획',
+      '계획 글입니다.',
     ])
+    const styles = JSON.parse(start.getStyleList()) as Array<{ id: number; name: string }>
+    const h1 = styles.find((s) => s.name === '개요 1')!.id
+    start.applyStyle(0, 1, h1)
+    start.applyStyle(0, 3, h1)
+    const { plugin, doc } = open(start)
+    plugin.insertTitleBox('보고서 제목', null, { look: 'box' })
+    expect(
+      plugin.insertToc({
+        anchor: '1. 추진 배경',
+        occurrence: null,
+        where: 'before',
+        title: '차 례',
+        layout: 'table',
+        links: false,
+      }),
+    ).toMatchObject({ ok: true })
     expect(plugin.listTables().count).toBe(2)
     expect(bodyText(doc()).slice(0, 3)).toEqual(['', '차 례', ''])
     expect(plugin.deleteTable(2)).toMatchObject({ ok: true })
@@ -4088,7 +4103,14 @@ describe('what a change leaves on the pages', () => {
   })
 
   it('gives the number of the table it made and says how many there are', () => {
-    const { plugin } = open()
+    const { plugin, doc } = open()
+    const styles = JSON.parse(doc().getStyleList()) as Array<{ id: number; name: string }>
+    const h1 = styles.find((s) => s.name === '개요 1')!.id
+    for (let p = 0; p < doc().getParagraphCount(0); p++) {
+      const len = doc().getParagraphLength(0, p)
+      const text = len > 0 ? doc().getTextRange(0, p, 0, len) : ''
+      if (text.includes('□ 세부 일정')) doc().applyStyle(0, p, h1)
+    }
     expect(plugin.insertTable('□ 세부 일정', null, 'after', ROWS, true)).toMatchObject({
       table: 1,
       tables: 1,
@@ -4098,7 +4120,13 @@ describe('what a change leaves on the pages', () => {
       tables: 2,
     })
     expect(
-      plugin.insertToc('□ 추진 배경', null, 'before', '차 례', [{ find: '□ 세부 일정', level: 1 }]),
+      plugin.insertToc({
+        anchor: '□ 추진 배경',
+        occurrence: null,
+        where: 'before',
+        title: '차 례',
+        layout: 'table',
+      }),
     ).toMatchObject({ ok: true, table: 1, tables: 3 })
     expect(plugin.insertTitleBox(TITLE, null, { look: 'box' })).toMatchObject({
       ok: true,
@@ -4959,5 +4987,62 @@ describe('a test paper in two columns', () => {
     for (const column of drawn) {
       expect(Math.abs((column.width * 25.4) / 96 - examColumnWidthMm())).toBeLessThan(0.2)
     }
+  })
+})
+
+describe('read_page_layout on second lines (hangs)', () => {
+  it('names marked lines whose second line starts under the mark, and lines set in with spaces', () => {
+    const lines = [
+      `1. ${WRAPPING}`,
+      `가. ${WRAPPING}`,
+      '  나. 띄어 쓴 줄',
+      '짧은 줄',
+      `본문 ${WRAPPING}`,
+    ]
+    const { plugin } = open(blank(lines))
+    const { hangs } = plugin.pageLayout().map
+    expect(hangs.off.map((line) => line.text.slice(0, 3))).toEqual(['1. ', '가. '])
+    for (const line of hangs.off) {
+      expect(line.hangPt).toBe(0)
+      expect(line.markPt).toBeGreaterThan(3)
+    }
+    expect(hangs.spaced).toEqual([{ text: '나. 띄어 쓴 줄' }])
+    expect(hangs.offMore).toBeUndefined()
+  })
+
+  it('names none once indent "mark" hangs them', () => {
+    const lines = [`1. ${WRAPPING}`, `가. ${WRAPPING}`, '짧은 줄']
+    const { plugin } = open(blank(lines))
+    plugin.styleParagraphs({
+      styles: [
+        { name: '번호', format: { size: 13, align: 'justify', indent: 'mark' } },
+        { name: '가나', format: { size: 13, align: 'justify', marginLeft: 13, indent: 'mark' } },
+      ],
+      apply: [
+        { style: '번호', numbered: '1.' },
+        { style: '가나', numbered: '가.' },
+      ],
+    })
+    expect(plugin.pageLayout().map.hangs).toEqual({ off: [], spaced: [] })
+  })
+
+  it('stores an indent of any points as an even unit, so the engine draws it where asked', () => {
+    const { plugin, doc } = open(blank([`1. ${WRAPPING}`]))
+    plugin.formatParagraph('1. 연수', null, { align: 'left', marginLeft: 10.005, indent: -14.255 })
+    const runs = JSON.parse(doc().getPageTextLayout(0)).runs as { x: number; y: number }[]
+    const starts = [...new Set(runs.map((run) => run.y))].map((y) =>
+      Math.min(...runs.filter((run) => run.y === y).map((run) => run.x)),
+    )
+    // the second line 14.26 pt (19 px) further in than the first, not five times as far
+    expect(Math.abs(starts[1]! - starts[0]! - (14.26 * 96) / 72)).toBeLessThan(0.5)
+  })
+
+  it('names a hang that no longer fits its mark after the mark grew', () => {
+    const { plugin } = open(blank([`1. ${WRAPPING}`]))
+    plugin.formatParagraph('1. 연수', null, { size: 11, align: 'left', indent: 'mark' })
+    expect(plugin.pageLayout().map.hangs.off).toEqual([])
+    plugin.formatParagraph('1. 연수', null, { size: 16 })
+    const [off] = plugin.pageLayout().map.hangs.off
+    expect(off.markPt).toBeGreaterThan(off.hangPt + 1)
   })
 })

@@ -56,6 +56,8 @@ Nabídka závisí na místě, kde jste klikli pravým tlačítkem:
 - Dál můžete upravovat panelem AI.
 - Pravý klik na výběr textu nebo prvek obrázek/video/audio ▸ **Skrýt výběr před AI** ho schová před očima modelu (detaily v kapitole o AI panelu); snímek se skrytým obsahem přeskočí automatickou kontrolu snímkem.
 
+- V pomocníkovi AI otevřete **Šablona** a vyhledejte podle názvu nebo filtrujte podle účelu. Prohlédněte si titulní snímek, obsah a tabulku nebo diagram a pak zvolte **Použít tento styl** pro další snímky vytvořené pomocníkem.
+
 ## Prezentace a export
 
 - **Exportovat jako PDF**: rastrování stránka po stránce ve skrytém okně, s ukazatelem průběhu a časovým limitem pro velké prezentace.

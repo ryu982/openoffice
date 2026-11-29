@@ -56,6 +56,8 @@ Menu menyesuaikan tempat Anda klik:
 - Terus sesuaikan dengan panel AI setelahnya.
 - Klik kanan pada seleksi teks atau elemen gambar/video/audio ▸ **Sembunyikan seleksi dari AI** menjauhkannya dari mata model (rincian di bab panel AI); slide dengan konten tersembunyi melewatkan pemeriksaan tangkapan layar otomatis.
 
+- Buka **Templat** di asisten AI untuk mencari berdasarkan nama atau menyaring menurut tujuan. Pratinjau sampul, isi, dan tabel atau diagram, lalu pilih **Gunakan gaya ini** untuk slide yang dibuat AI berikutnya.
+
 ## Presentasi dan ekspor
 
 - **Ekspor sebagai PDF**: rasterisasi halaman demi halaman di jendela tersembunyi, dengan progres dan pengawas waktu untuk dek besar.

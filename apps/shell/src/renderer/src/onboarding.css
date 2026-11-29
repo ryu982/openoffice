@@ -6,9 +6,7 @@
 
 .onb-overlay {
   /* onboarding tokens, scoped to the overlay (home.css keeps its own --accent) */
-  --onb-font-sans:
-    'Arial', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
-    sans-serif;
+  --onb-font-sans: var(--gs-font-sans);
   --onb-btn-primary: #232425;
   --onb-btn-primary-hover: #393a3b;
   --onb-btn-primary-text: #fff;
@@ -44,7 +42,7 @@
   min-height: 420px;
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
-  border-radius: 14px;
+  border-radius: 16px;
   background: #fff;
   box-shadow:
     0 24px 64px rgba(35, 36, 37, 0.22),
@@ -235,7 +233,7 @@
   height: 6px;
   padding: 0;
   border: none;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--onb-border-strong);
   cursor: pointer;
   transition: background var(--onb-transition);

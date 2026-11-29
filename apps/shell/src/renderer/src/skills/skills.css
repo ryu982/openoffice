@@ -22,6 +22,11 @@
   background: var(--surface);
 }
 
+/* the browser default placeholder grey fell to 3.6:1 on the dark surface */
+.skl-input::placeholder {
+  color: var(--text-tertiary);
+}
+
 .skl-input:focus-visible {
   outline: none;
   border-color: var(--color-border-brand);
@@ -156,6 +161,28 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.skl-row-craft {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.skl-craft-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface-subtle);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.skl-row-example {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-tertiary);
 }
 
 .skl-invoke {

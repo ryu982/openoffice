@@ -7,6 +7,8 @@
  * only on request. tests/page-system-prompt.test.ts pins both.
  */
 
+import type { SlideTemplateEffect } from '@genoffice/pipelines/slides/templates'
+
 export interface PageSystemPromptOptions {
   canvasW: number
   canvasH: number
@@ -15,6 +17,7 @@ export interface PageSystemPromptOptions {
    * the devices that template prescribes win over the ban rules they collide with.
    */
   templateDevices?: boolean
+  templateEffects?: readonly SlideTemplateEffect[]
 }
 
 /**
@@ -24,10 +27,47 @@ export interface PageSystemPromptOptions {
 export const TEMPLATE_DEVICES_EXEMPTION =
   '- Exception for this deck, whose style is a design template the user chose: where the deck style prescribes one of the devices banned above as a signature device (a colored bar on top of cards, an accent bar on the left of cards, a small bar beside a title, decorative corner blocks/short lines), draw that device exactly as the style prescribes. The template wins over the ban for that device only, and only where the style prescribes it. Every other rule still applies: no emoji, no placeholders, no fake photos, no rainbow cards, and all the layout rules.'
 
+const LINEAR_GRADIENT =
+  '{"kind":"linear","angleDeg":45,"stops":[{"offset":0,"color":"#112233"},{"offset":1,"color":"#ABCDEF"}]}'
+
+const PAGE_EFFECT_FORMAT: Record<SlideTemplateEffect, string> = {
+  'gradient-fill':
+    'Use a linear gradient or {"kind":"path","path":"circle|rect|shape","focus":{"left":0.5,"top":0.5,"right":0.5,"bottom":0.5},"stops":[...]} for background or shape.fill. Pick one path value. Focus is optional, each inset 0–1; omitting it centers the focus.',
+  'gradient-stroke':
+    'Use a linear gradient in shape.stroke.gradient. Keep the stroke color and widthPt.',
+  'gradient-text': 'Use a linear gradient in runs[].gradient for editable text.',
+  alpha:
+    'Use #RRGGBBAA for translucent colors on fills, strokes, gradient stops, and allowed shape effects. Keep plain run colors six digits.',
+  rotation: 'Use shape.rotationDeg for clockwise rotation in degrees from -360 to 360.',
+  dash: 'Use shape.stroke.dash with one of solid, sysDot, sysDash, dash, dashDot, lgDash, lgDashDot, lgDashDotDot. Keep the stroke color and widthPt.',
+  geometry:
+    'Use shape.geometry = {"width":100,"height":100,"commands":[{"op":"M","points":[0,0]},{"op":"L","points":[100,100]}]}. Start with M; up to 128 M/L/C/Q/Z commands with 2/2/6/4/0 numbers, all within width and height; use a fill or stroke.',
+  'outer-shadow':
+    'Use shape.effects.outerShadow = {"color":"#112233","blurPx":4,"distancePx":8,"angleDeg":45}. Lengths 0–128 px; angle -360 to 360.',
+  glow: 'Use shape.effects.glow = {"color":"#112233","radiusPx":8}. Radius 0–128 px.',
+  pattern:
+    'Use shape.fill = {"kind":"pattern","preset":"weave","foreground":"#112233","background":"#FFFFFF"}. Presets: divot, ltHorz, narHorz, smConfetti, weave, ltUpDiag.',
+}
+
+function effectFormat(effects: readonly SlideTemplateEffect[]): string {
+  const gradients = effects.some((effect) => effect.startsWith('gradient-'))
+  return [
+    '## Effects specified by the selected design',
+    'Use only these additional effects when prescribed by the deck style. Keep them as editable slide objects, never images or raw XML.',
+    ...(gradients
+      ? [
+          `Linear gradient: ${LINEAR_GRADIENT}. Use 2–32 stops, increasing offsets 0–1 and a clockwise angle from -360 to 360.`,
+        ]
+      : []),
+    ...effects.map((effect) => `- ${effect}: ${PAGE_EFFECT_FORMAT[effect]}`),
+  ].join('\n')
+}
+
 export function buildPageSystemPrompt({
   canvasW: W,
   canvasH: H,
   templateDevices,
+  templateEffects,
 }: PageSystemPromptOptions): string {
   const sys =
     'You are a professional slide visual designer. Output exactly ONE JSON object describing one slide; no explanations/markdown/code fences.\n' +
@@ -56,12 +96,15 @@ export function buildPageSystemPrompt({
     '- At most 3 image elements on one page; one strong, relevant image beats several weak ones.\n' +
     '- Icon-like decoration uses the allowed shapes only (at most 4-5 per page, strongly content-related). **Never use emoji**.\n' +
     '- Data visuals: compose bars/rings/timelines from rect/donut/line shapes with sizes proportional to the real values from the brief.\n' +
-    '- Solid colors only (alpha allowed) — no gradients. **No placeholders of any kind**: all copy comes from the brief’s real content.\n' +
+    (templateEffects?.some((effect) => effect === 'pattern' || effect.startsWith('gradient-'))
+      ? '- Use solid colors (alpha allowed) except where the selected design explicitly prescribes an allowed fill or gradient below. **No placeholders of any kind**: all copy comes from the brief’s real content.\n'
+      : '- Solid colors only (alpha allowed) — no gradients. **No placeholders of any kind**: all copy comes from the brief’s real content.\n') +
     '\n' +
     '## Anti-AI design rules (violation = unacceptable)\n' +
     '- No thin vertical accent bar on the left of cards, no colored bar on top of cards, no small bar left of titles — express hierarchy with background color/font weight/size contrast.\n' +
     '- One primary + one secondary accent color for the whole page; even when comparing multiple entities, do not give each a different color (no rainbow cards).\n' +
     '- No decorative corner blocks/short lines; decorative elements must be consistent in position and style across the deck.\n' +
     '- Do not turn every page into a "shape + bold subtitle + description" list; the cover must not be a flat one-line title + subtitle layout — it needs a visual anchor (large color block/geometric composition/huge number/hero image).'
-  return templateDevices ? `${sys}\n${TEMPLATE_DEVICES_EXEMPTION}` : sys
+  const prompt = templateDevices ? `${sys}\n${TEMPLATE_DEVICES_EXEMPTION}` : sys
+  return templateEffects?.length ? `${prompt}\n\n${effectFormat(templateEffects)}` : prompt
 }

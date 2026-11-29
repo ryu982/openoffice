@@ -75,6 +75,8 @@ import {
   registerRendererScheme,
   rendererUrl,
   writeJsonAtomic,
+  isBesideDocument,
+  sharedPathGrants,
   assertFileSaved,
   createRecoveryStore,
   isAppShuttingDown,
@@ -96,6 +98,10 @@ import {
 } from '@genoffice/electron-utils'
 import { aiCreateRefusal } from '@genoffice/electron-utils/ai-create-guard'
 import { aiRunRefusal } from '@genoffice/electron-utils/ai-run-guard'
+import {
+  ACP_TOOL_RESULT_CHANNEL,
+  createAcpToolBroker,
+} from '@genoffice/electron-utils/acp-tool-channels'
 import { registerAiJob } from '@genoffice/electron-utils/ai-activity'
 import { copyFileExclusive } from '@genoffice/electron-utils/copy-file'
 import { screenMediaCall } from './screen-media-call'
@@ -123,6 +129,7 @@ import {
 } from '@genoffice/ui/ai-subscription-login-window'
 
 import {
+  closeAllAntigravityPanelSessions,
   isAiOverloadedError,
   chatForProvider,
   maxOutputTokensOf,
@@ -155,6 +162,7 @@ import {
   readUrlTool,
   generateImageTool,
   localMediaRoots,
+  isLocalMediaPathAllowed,
   withMediaCallSignal,
   type AiToolCapabilities,
 } from '@genoffice/ai-search'
@@ -214,6 +222,8 @@ import {
   workbookExportPdfRequestSchema,
   printerInfoSchema,
   workbookRangeRequestSchema,
+  workbookFilterRequestSchema,
+  workbookFilterResultSchema,
   workbookRangeResultSchema,
   workbookSaveEditsAbortSchema,
   workbookSaveEditsBeginSchema,
@@ -2541,6 +2551,15 @@ function sheetsMediaRoots(wcId: number): string[] {
   return localMediaRoots(...workbookDirs, join(app.getPath('temp'), 'genoffice-pasted'))
 }
 
+function canReadAttachment(wcId: number, filePath: string): boolean {
+  if (sharedPathGrants().has(wcId, filePath)) return true
+  const tab = sheetsTabs.get(wcId)
+  if (!tab) return false
+  for (const session of tab.sessions.values())
+    if (isBesideDocument(session.path, filePath)) return true
+  return false
+}
+
 /// A save request referencing a chunked edit transfer gets the accumulated
 /// edits spliced back in; the transfer is consumed either way.
 function resolveTransferredEdits(
@@ -4247,13 +4266,9 @@ export function registerSheetsIpc(): void {
       }
       return result
     }
-    // A crash re-open targets the file the user already has open, so a
-    // missing/deleted file is a real failure rather than a reason to pop the
-    // picker at someone who did not ask to open anything.
-    if (!existsSync(validated)) throw new Error('Workbook file not found.')
-    const ext = validated.slice(validated.lastIndexOf('.') + 1).toLowerCase()
-    if (!WORKBOOK_EXTS.has(ext)) throw new Error(`Unsupported workbook: ${ext}`)
-    return openSelectedWorkbook(event, validated)
+    // a crash re-open reopens THIS view's own workbook — the path was issued
+    // by main at open time; anything else is an arbitrary open attempt
+    throw new Error('Workbook is not open in this view.')
   })
 
   // Merge sources: same open pipeline as selectWorkbook, but multi-select,
@@ -4339,6 +4354,13 @@ export function registerSheetsIpc(): void {
   const MERGE_SOURCE_EXTS = WORKBOOK_EXTS
   ipcMain.handle(IPC_CHANNELS.openWorkbooksForMerge, async (event, input: unknown) => {
     const paths = z.array(z.string().min(1)).min(1).max(20).parse(input)
+    // merge sources arrive as this view's chat attachments (pick/drop/paste/
+    // shell picker — all ledger-recorded); a path outside the ledger is not a
+    // merge source this view's user put in front of the app
+    for (const path of paths) {
+      if (!sharedPathGrants().has(event.sender.id, path))
+        throw new Error('Merge source is not attached to this view.')
+    }
     for (const path of paths) {
       const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
       if (!MERGE_SOURCE_EXTS.has(ext)) throw new Error(`Unsupported merge source: ${ext}`)
@@ -4363,6 +4385,13 @@ export function registerSheetsIpc(): void {
     if (!entry.sessions.has(request.sessionId)) throw new Error('Unknown workbook session.')
     const result = await entry.client.readFormulaCells(request)
     return workbookFormulaCellsResultSchema.parse(result)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.filterWorkbookRows, async (event, input: unknown) => {
+    const entry = sessionFor(event)
+    const request = workbookFilterRequestSchema.parse(input)
+    if (!entry.sessions.has(request.sessionId)) throw new Error('Unknown workbook session.')
+    return workbookFilterResultSchema.parse(await entry.client.filterRows(request))
   })
 
   ipcMain.handle(IPC_CHANNELS.findWorkbookCells, async (event, input: unknown) => {
@@ -4481,6 +4510,14 @@ export function registerSheetsIpc(): void {
       ? join(app.getPath('home'), request.path.slice(2))
       : request.path
     if (!isAbsolute(resolved)) throw new Error(tm('errImgAbsPath'))
+    // model-supplied add_image paths are bounded to this tab's own media roots
+    // or to attachments the user actually attached; anything else is refused
+    if (
+      !isLocalMediaPathAllowed(resolved, sheetsMediaRoots(event.sender.id)) &&
+      !sharedPathGrants().has(event.sender.id, resolved)
+    ) {
+      throw new Error(tm('errImgNotFound', { path: request.path }))
+    }
     const info = await stat(resolved).catch(() => null)
     if (!info?.isFile()) throw new Error(tm('errImgNotFound', { path: request.path }))
     if (info.size > 20 * 1024 * 1024) throw new Error(tm('errImgTooLarge20'))
@@ -4661,6 +4698,9 @@ export function registerSheetsIpc(): void {
       if (response === 2) return { canceled: true }
     }
     let pickedPath = request.targetPath
+    if (pickedPath !== undefined && !saveAsExportTargets.take(event.sender.id, pickedPath)) {
+      pickedPath = undefined
+    }
     if (pickedPath === undefined) {
       const selection = await saveFileDialog(event, {
         defaultPath: request.fileName,
@@ -4947,7 +4987,10 @@ export function registerSheetsIpc(): void {
       }
       // A CSV pick can't ride the xlsx pipeline: hand the path back so the
       // renderer serializes the active sheet through the CSV export channel.
-      if (pick.kind === 'csv') return { canceled: true, csvSaveAsPath: pick.path }
+      if (pick.kind === 'csv') {
+        saveAsExportTargets.authorize(event.sender.id, pick.path)
+        return { canceled: true, csvSaveAsPath: pick.path }
+      }
       // An ODS pick is a copy as well: the renderer asks the ODS export to
       // write it, and the session keeps its .xlsx path.
       if (pick.kind === 'ods') {
@@ -5370,12 +5413,17 @@ export function registerSheetsIpc(): void {
       properties: ['openFile', 'multiSelections'],
     })
     if (selection.canceled || selection.filePaths.length === 0) return null
+    sharedPathGrants().grant(event.sender.id, selection.filePaths)
     return collectAttachments(selection.filePaths)
   })
 
   ipcMain.handle(IPC_CHANNELS.filesAdd, (event, paths: unknown): AttachmentAddResult => {
     sessionFor(event)
-    return collectAttachments(z.array(z.string().min(1).max(1024)).max(50).parse(paths))
+    const validated = z.array(z.string().min(1).max(1024)).max(50).parse(paths)
+    // panel drops and clipboard file pastes are recorded by the preload bridge
+    // before this runs; minting a grant for renderer-named paths here would
+    // let a compromised renderer read whatever it names
+    return collectAttachments(validated)
   })
 
   ipcMain.handle(
@@ -5388,6 +5436,8 @@ export function registerSheetsIpc(): void {
     ): Promise<AttachmentReadResult> => {
       sessionFor(event)
       const validatedPath = z.string().min(1).max(1024).parse(filePath)
+      if (!canReadAttachment(event.sender.id, validatedPath))
+        return { ok: false, error: 'sheets: path not granted to this view' }
       const name = basename(validatedPath)
       const ext = diagramPictureExtOf(validatedPath) ?? name.split('.').pop()?.toLowerCase() ?? ''
       if (!ATTACHABLE_EXTS.has(ext)) return { ok: false, error: tm('errUnsupportedExt', { ext }) }
@@ -5416,6 +5466,8 @@ export function registerSheetsIpc(): void {
   ipcMain.handle(IPC_CHANNELS.filesReadImage, (event, filePath: unknown): AttachmentImageResult => {
     sessionFor(event)
     const validatedPath = z.string().min(1).max(1024).parse(filePath)
+    if (!canReadAttachment(event.sender.id, validatedPath))
+      return { ok: false, error: 'sheets: path not granted to this view' }
     const name = basename(validatedPath)
     const ext = name.split('.').pop()?.toLowerCase() ?? ''
     const mime = ATTACHMENT_IMAGE_MIME[ext]
@@ -5438,6 +5490,7 @@ export function registerSheetsIpc(): void {
     (event, data: unknown, ext: unknown): AttachmentAddResult => {
       sessionFor(event)
       const filePath = savePastedImage(data, ext)
+      if (filePath) sharedPathGrants().grant(event.sender.id, [filePath])
       return filePath
         ? collectAttachments([filePath])
         : { accepted: [], rejected: [tm('errNotImage')] }
@@ -5528,6 +5581,11 @@ export function registerSheetsAiIpc(): void {
     }
   })
 
+  const acpToolBroker = createAcpToolBroker()
+  ipcMain.handle(ACP_TOOL_RESULT_CHANNEL, (event, raw: unknown) => {
+    acpToolBroker.resolve(event.sender.id, raw)
+  })
+
   ipcMain.handle(IPC_CHANNELS.aiStream, async (event, input: unknown) => {
     const entry = sessionFor(event)
     const request = aiStreamRequestSchema.parse(input)
@@ -5572,12 +5630,33 @@ export function registerSheetsAiIpc(): void {
     }
     try {
       let stopReason: string | undefined
+      let acpNative = false
       await streamForProvider(provider, config, system, messages, tools, maxTokens, {
         ...(request.sessionId ? { sessionId: request.sessionId } : {}),
         signal: controller.signal,
         onDelta: (text) => send({ requestId, type: 'delta', text }),
         onReasoningDelta: (text) => send({ requestId, type: 'reasoning', text }),
         onToolCall: (toolCall) => send({ requestId, type: 'tool-call', toolCall }),
+        onAcpToolCall: async (toolCall) => {
+          const callId = globalThis.crypto.randomUUID()
+          const pending = acpToolBroker.waitForResult({
+            senderId: event.sender.id,
+            requestId,
+            callId,
+            signal: controller.signal,
+          })
+          send({ requestId, type: 'acp-tool-call', callId, toolCall })
+          const result = await pending
+          return {
+            id: toolCall.id,
+            name: toolCall.name,
+            output: result.output,
+            ...(result.isError ? { isError: true } : {}),
+          }
+        },
+        onAcpNativeDone: () => {
+          acpNative = true
+        },
         onActivity: ping,
         onStopReason: (reason) => {
           stopReason = reason
@@ -5588,11 +5667,12 @@ export function registerSheetsAiIpc(): void {
       // sheets tsconfig sets exactOptionalPropertyTypes: an explicit
       // `stopReason: undefined` is not assignable to AiStreamChunk, so only
       // include the property when a reason was actually reported.
-      send(
-        stopReason === undefined
-          ? { requestId, type: 'done' }
-          : { requestId, type: 'done', stopReason },
-      )
+      send({
+        requestId,
+        type: 'done',
+        ...(stopReason !== undefined ? { stopReason } : {}),
+        ...(acpNative ? { acpNative: true } : {}),
+      })
     } catch (err) {
       if (controller.signal.aborted) {
         send({ requestId, type: 'done' })
@@ -5600,6 +5680,7 @@ export function registerSheetsAiIpc(): void {
         send(aiStreamErrorChunk(requestId, err))
       }
     } finally {
+      acpToolBroker.cancelRequest(requestId)
       unregisterJob()
       unwatchSender()
       entry.aiStreams.delete(requestId)
@@ -6286,7 +6367,11 @@ async function openWorkbookSession(
       ...opened,
       // The renderer-facing path is what the user opened: for a restored
       // recovery copy that is the original file, not the copy under userData.
+      // The name mirrors it: the sidecar names the session after the private
+      // snapshot (a uuid under the session directory), which must not reach
+      // the status line, export base names or the skeleton header.
       path: restoreTarget ?? path,
+      name: basename(restoreTarget ?? path),
       sha256: digest,
       fileBytes: snapshotStat.size,
       readOnly: false,
@@ -6501,6 +6586,8 @@ interface PreparedWorkbookOpen {
   odsSourcePath?: string
 }
 
+const MAX_LEGACY_IMPORT_BYTES = 512 * 1024 * 1024
+
 /// .xls, .ods and .tsv open as a converted copy in the temp dir; the session
 /// remembers the original's .xlsx sibling as the Save As default. .csv converts
 /// the same way but keeps its file identity, so Save writes values back to it.
@@ -6512,6 +6599,13 @@ async function prepareWorkbookForOpen(
   parent?: BrowserWindow | undefined,
   options?: { skipRecoveryPrompt?: boolean },
 ): Promise<PreparedWorkbookOpen | null> {
+  const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+  if (
+    (extension === 'xls' || extension === 'ods') &&
+    (await stat(path)).size > MAX_LEGACY_IMPORT_BYTES
+  ) {
+    throw new Error(tm('errFileTooLarge'))
+  }
   // A shell-created "New spreadsheet" opens from a temp directory and has no
   // user-visible file yet: Save As produces it, and closing unsaved discards
   // the directory. The mark is consumed once the session exists (see
@@ -6573,7 +6667,6 @@ async function prepareWorkbookForOpen(
     if (unsavedNew.restored) recoveryStore.markCopyLoaded(unsavedNew.recovery)
     return { openPath: path, ...base }
   }
-  const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
   // An encrypted file never has a recovery copy: it is not written for one.
   const encrypted = await prepareEncryptedWorkbook(client, path, extension, parent)
   if (encrypted !== undefined) return encrypted
@@ -6848,7 +6941,10 @@ export function startSheetsStandalone(): void {
     stopSheetsSidecar()
   })
   // a subscription program started for an AI run must not outlive the app
-  app.on('will-quit', shutdownSubscriptionChildren)
+  app.on('will-quit', () => {
+    void closeAllAntigravityPanelSessions()
+    shutdownSubscriptionChildren()
+  })
   process.on('exit', shutdownSubscriptionChildren)
   app.on('activate', () => {
     if (!mainWindow) void createSheetsWindow()

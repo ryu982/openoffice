@@ -468,3 +468,116 @@ describe('validateSlideTemplate: fields', () => {
     ])
   })
 })
+
+describe('validateSlideTemplate: effects and gallery roles', () => {
+  const gradient = {
+    kind: 'linear' as const,
+    angleDeg: 20,
+    stops: [
+      { offset: 0, color: '#FFFFFF' },
+      { offset: 1, color: '#00000080' },
+    ],
+  }
+
+  function gallery(withEffects = true): SlideTemplate {
+    const template = base()
+    return {
+      ...template,
+      styleSheet: template.styleSheet + ' Use a gradient ending at #00000080.',
+      ...(withEffects ? { effects: ['gradient-fill', 'alpha'] } : {}),
+      sampleBody: {
+        ko: { ...template.sampleCover.ko, background: gradient },
+        en: { ...template.sampleCover.en, background: gradient },
+      },
+      sampleAnalysis: {
+        kind: 'diagram',
+        samples: template.sampleCover,
+      },
+    }
+  }
+
+  it('checks all sample roles and allows the palettes and effects named by the selected design', async () => {
+    expect(await validateSlideTemplate(gallery())).toEqual([])
+  })
+
+  it('reports undeclared, unused, and invalid effects as well as colors in non-cover samples', async () => {
+    const undeclared = await validateSlideTemplate(gallery(false))
+    expect(undeclared).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'style_banned_word' }),
+        expect.objectContaining({ code: 'sample_effect', where: 'sampleBody.ko' }),
+      ]),
+    )
+    const template = gallery()
+    const problems = await validateSlideTemplate({
+      ...template,
+      effects: ['gradient-fill', 'alpha', 'pattern', 'url'],
+      sampleAnalysis: {
+        kind: 'table',
+        samples: {
+          ...template.sampleAnalysis!.samples,
+          ko: {
+            ...template.sampleAnalysis!.samples.ko,
+            background: {
+              ...gradient,
+              stops: [{ offset: 0, color: '#ABCDEF' }, gradient.stops[1]!],
+            },
+          },
+        },
+      },
+    })
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'field',
+          where: 'effects',
+          message: expect.stringContaining('url'),
+        }),
+        expect.objectContaining({
+          code: 'sample_effect',
+          where: 'effects',
+          message: expect.stringContaining('pattern'),
+        }),
+        expect.objectContaining({
+          code: 'cover_color',
+          where: 'sampleAnalysis.samples.ko',
+          message: expect.stringContaining('#ABCDEF'),
+        }),
+      ]),
+    )
+  })
+})
+
+describe('validateSlideTemplate: visible effects', () => {
+  it.each([
+    {
+      glow: { color: '#00000080', radiusPx: 0 },
+      outerShadow: { color: '#00000000', blurPx: 8, distancePx: 7, angleDeg: 45 },
+    },
+    {
+      glow: { color: '#00000000', radiusPx: 8 },
+      outerShadow: { color: '#00000080', blurPx: 0, distancePx: 0, angleDeg: 45 },
+    },
+    {
+      glow: { color: '#00000080', radiusPx: 0.00001 },
+      outerShadow: { color: '#00000080', blurPx: 0.00001, distancePx: 0, angleDeg: 45 },
+    },
+  ])('does not count non-visible glow or shadow as represented effects', async (effects) => {
+    const template = withCovers((sample) => {
+      const element = sample.elements[0]!
+      if (element.type !== 'shape') throw new Error('fixture must start with a shape')
+      element.effects = effects
+    })
+    const problems = await validateSlideTemplate({
+      ...template,
+      effects: ['glow', 'outer-shadow', 'alpha'],
+    })
+    expect(problems).toEqual(
+      ['glow', 'outer-shadow', 'alpha'].map((effect) => ({
+        code: 'sample_effect',
+        where: 'effects',
+        message: `declared ${effect} is not shown in any sample`,
+      })),
+    )
+  })
+})

@@ -17,6 +17,23 @@ import {
   type TemplateSelection,
 } from '../src/shared/template-selection'
 import type { AgentToolCall } from '../src/shared/ipc'
+import { buildPageSystemPrompt } from '../src/renderer/ai/page-system-prompt'
+
+vi.mock('@genoffice/pipelines/slides/templates', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@genoffice/pipelines/slides/templates')>()
+  const designed = {
+    ...actual.listSlideTemplates()[0]!,
+    id: 'fixture-layered-glass',
+    name: 'Fixture Layered Glass',
+    effects: ['gradient-fill', 'alpha', 'rotation'] as const,
+  }
+  return {
+    ...actual,
+    listSlideTemplates: () => [...actual.listSlideTemplates(), designed],
+    findSlideTemplate: (name: string) =>
+      name.trim().toLowerCase() === designed.id ? designed : actual.findSlideTemplate(name),
+  }
+})
 
 const builtin = listSlideTemplates()[0]!
 
@@ -547,6 +564,8 @@ describe('the context block for the model', () => {
     expect(block).toContain(`"${builtin.name}"`)
     expect(block).toContain(`id "${builtin.id}"`)
     expect(block).toContain('Do not ask the user about style')
+    expect(block).toContain('neither in ask_questions nor in text')
+    expect(block).not.toContain('ask_clarification')
     expect(block).toContain("Leave generate_deck's style_template empty")
     expect(block).toContain("Leave generate_deck's style empty")
     expect(block).toContain("in the user's own terms")
@@ -693,5 +712,83 @@ describe('the three tools (6.6)', () => {
       styleSkill: 'PLAIN SAVED STYLE',
       basedOn: builtin.id,
     })
+  })
+})
+
+describe('design effects at the page writer', () => {
+  const effectId = 'fixture-layered-glass'
+
+  it.each(['builtin', 'saved'] as const)(
+    'adds the selected %s effects to generation and regeneration',
+    async (kind) => {
+      const key = kind === 'builtin' ? effectId : 'Saved Glass'
+      const deck = makeDeck({
+        selected: { kind, key },
+        saved: {
+          'Saved Glass': {
+            topic: 'topic',
+            styleSkill: 'saved style',
+            createdAt: '',
+            basedOn: effectId,
+          },
+        },
+        slides: [page],
+      })
+      await run(deck, topicCall())
+      const generated = deck.pageCalls.length
+      expect(generated).toBeGreaterThan(0)
+      await run(deck, call('regenerate_slide', { slideIndex: 0, brief: 'Redo the slide' }))
+      expect(deck.pageCalls).toHaveLength(generated + 1)
+      for (const args of deck.pageCalls) {
+        expect(args.templateEffects).toEqual(['gradient-fill', 'alpha', 'rotation'])
+        const prompt = buildPageSystemPrompt(args)
+        expect(prompt).toContain('gradient-fill')
+        expect(prompt).toContain('rotationDeg')
+        expect(prompt).not.toContain('stroke.gradient')
+        expect(prompt).not.toContain('Solid colors only')
+      }
+    },
+  )
+
+  it('keeps the chosen capability set through a change to the document selection during planning', async () => {
+    const deck = makeDeck({ selected: { kind: 'builtin', key: effectId } })
+    const originalPlan = deck.access.planDeckOutline!
+    deck.access.planDeckOutline = async (args) => {
+      await deck.templateSelection.select('builtin', builtin.id)
+      return originalPlan(args)
+    }
+    await run(deck, topicCall())
+    expect(deck.stored()?.key).toBe(builtin.id)
+    expect(deck.pageCalls.length).toBeGreaterThan(0)
+    for (const args of deck.pageCalls) {
+      expect(args.templateEffects).toEqual(['gradient-fill', 'alpha', 'rotation'])
+    }
+  })
+
+  it('uses the named effect style for the page request when replacing an existing selection', async () => {
+    const deck = makeDeck({ selected: { kind: 'builtin', key: builtin.id } })
+    await run(deck, topicCall({ style_template: effectId }))
+    expect(deck.pageCalls[0]?.templateEffects).toEqual(['gradient-fill', 'alpha', 'rotation'])
+  })
+
+  it('keeps the legacy prompt for existing, standalone saved, and unselected styles', async () => {
+    const plainSaved = { topic: 'topic', styleSkill: 'a gradient', createdAt: '' }
+    for (const deck of [
+      makeDeck({ selected: { kind: 'builtin', key: builtin.id }, slides: [page] }),
+      makeDeck({
+        selected: { kind: 'saved', key: 'Plain' },
+        saved: { Plain: plainSaved },
+        slides: [page],
+      }),
+      makeDeck({ slides: [page] }),
+    ]) {
+      await run(deck, topicCall())
+      await run(deck, call('regenerate_slide', { slideIndex: 0, brief: 'Redo the slide' }))
+      expect(deck.pageCalls.length).toBeGreaterThan(1)
+      for (const args of deck.pageCalls) {
+        expect(args).not.toHaveProperty('templateEffects')
+        expect(buildPageSystemPrompt(args)).toContain('Solid colors only')
+      }
+    }
   })
 })

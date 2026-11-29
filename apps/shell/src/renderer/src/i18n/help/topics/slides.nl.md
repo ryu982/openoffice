@@ -56,6 +56,8 @@ Het menu volgt de plek waar je met de rechtermuisknop klikt:
 - Ga daarna door met het AI-paneel.
 - Rechtsklik op een tekstselectie of een afbeeldings/video/audio-element ▸ **Selectie voor AI verbergen** houdt het uit het zicht van het model (details in het hoofdstuk over het AI-paneel); een dia met verborgen inhoud slaat de automatische screenshotcontrole over.
 
+- Open **Sjabloon** in de AI-assistent en zoek op naam of filter op doel. Bekijk het voorblad, de inhoud en de tabel of het diagram, en kies **Deze stijl gebruiken** voor de volgende dia’s die de AI maakt.
+
 ## Presenteren en exporteren
 
 - **Exporteren als pdf**: pagina per pagina rasteren in een verborgen venster, met voortgangsindicatie en een time-outbewaking voor grote presentaties.

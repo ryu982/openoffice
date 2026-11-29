@@ -11,6 +11,7 @@ import type { SlidesAiFonts } from '@genoffice/ui/slides-ai-fonts'
  * them to the model and rebuilds the RenderSlide.
  */
 import type { RenderSlide } from '@genoffice/pptx-render'
+import type { SlideTemplatePreviewRole } from '@genoffice/pipelines/slides/templates'
 import type { CustGeomPathCmd, SlideComment, SectionInfo } from '@genoffice/pptx-engine'
 import type { FontSizeStep } from '@genoffice/pptx-ops/font-size'
 import type { LayoutSkeleton } from '../renderer/ai/layout-skeleton'
@@ -100,6 +101,8 @@ export interface OpenResult {
   defaultFont?: string
   /** the untitled deck was converted from a legacy .ppt: the tab says so once */
   importedFrom?: string
+  /** true when the deck was opened with an open-password (keeps version timeline in memory only) */
+  encrypted?: boolean
 }
 
 // ---- Chat attachments (local files fed to the agent via tools; structure copied from apps/docs) ----
@@ -1386,6 +1389,11 @@ export interface SlidesApi {
   openTemplateFontsFolder: () => Promise<boolean>
   /** A built-in template's sample cover laid out as one slide (no document involved); null for an unknown id */
   renderTemplateCover: (id: string, lang: TemplateCoverLang) => Promise<RenderSlide | null>
+  renderTemplatePreview: (
+    id: string,
+    lang: TemplateCoverLang,
+    role: SlideTemplatePreviewRole,
+  ) => Promise<RenderSlide | null>
   /** The user font store changed (local install): re-sync private FontFaces */
   onFontsChanged: (handler: () => void) => () => void
   consumePendingOpen: (fitWidthPx: number) => Promise<OpenResult | null>
@@ -1970,11 +1978,15 @@ export interface SlidesApi {
     text: string
     /** the materials to attach, in the order the user listed them */
     materials: Array<{ path: string; name: string }>
+    /** optional slides-only toggle (default off): keep slide text brief and put details in speaker notes */
+    speakerNotesSeparate?: boolean
   } | null>
   /** A run started in this tab with these attachments; true when it was recorded as the hand-off's start */
   reportGenerateRunStarted?: (attachedPaths: string[]) => Promise<boolean>
   /** The open deck as edited, for a skill's template, and whether it has redaction marks; null without a deck */
   templateBytes?: () => Promise<{ bytes: Uint8Array; redacted: boolean } | null>
+  /** Restore the open deck from a `.pptx` snapshot byte payload (pushes previous state to undo stack) */
+  restoreTimelineBytes?: (bytes: Uint8Array) => Promise<RenderSlide[] | null>
 }
 
 declare global {

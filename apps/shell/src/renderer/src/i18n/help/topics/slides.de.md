@@ -56,6 +56,8 @@ Das Menü richtet sich danach, wo Sie rechtsklicken:
 - Passen Sie anschließend weiter mit dem KI-Bereich an.
 - Rechtsklick auf eine Textauswahl oder ein Bild-/Video-/Audio-Element ▸ **Auswahl vor der KI verbergen** hält sie aus dem Blick des Modells (Details im KI-Panel-Kapitel); eine Folie mit verborgenem Inhalt überspringt die automatische Screenshot-Prüfung.
 
+- Öffnen Sie **Vorlage** im KI-Assistenten und suchen Sie nach Namen oder filtern Sie nach Zweck. Sehen Sie sich Titel, Inhalt sowie Tabelle oder Diagramm an und wählen Sie **Diesen Stil verwenden** für die nächsten von der KI erstellten Folien.
+
 ## Präsentieren und exportieren
 
 - **Als PDF exportieren**: seitenweise Rasterisierung in einem verborgenen Fenster, mit Fortschritt und Zeitlimit-Wächter für große Decks.

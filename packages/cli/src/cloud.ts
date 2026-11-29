@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path'
 import {
-  AI_SUBSCRIPTION_PROVIDERS,
+  AI_BRAIN_SUBSCRIPTION_PROVIDERS,
   headlessSubscriptionOn,
   isSubscriptionProvider,
   normalizeAiSettings,
@@ -133,10 +133,12 @@ export function subscriptionProvidersInPlay(
       !aiToolCapabilities(settings, { path: 'headless', dataDir }).imageAnalysis.available)
   ) {
     const selection = providerSelectionOf(settings)
-    if (isSubscriptionProvider(selection)) wanted.add(selection)
-    else if (selection === 'auto' && on) for (const id of AI_SUBSCRIPTION_PROVIDERS) wanted.add(id)
+    if (isSubscriptionProvider(selection) && selection !== 'antigravity') wanted.add(selection)
+    else if (selection === 'auto' && on) {
+      for (const id of AI_BRAIN_SUBSCRIPTION_PROVIDERS) wanted.add(id)
+    }
   }
-  return AI_SUBSCRIPTION_PROVIDERS.filter((id) => wanted.has(id))
+  return AI_BRAIN_SUBSCRIPTION_PROVIDERS.filter((id) => wanted.has(id))
 }
 
 /**
@@ -267,6 +269,12 @@ const NEXT_STEP: Record<NonNullable<MediaToolFailure['errorCode']>, string> = {
     'do not retry: the subscription CLI came up with tools it must not have, so nothing was run; tell the user',
   credits: 'do not retry: the provider account is out of credit, tell the user',
   network: 'check the network connection (HTTPS_PROXY is honoured), then retry once',
+  'proxy-error':
+    'check HTTPS_PROXY / HTTP_PROXY environment settings or corporate proxy rules, then retry once',
+  'cert-error':
+    'check the TLS / corporate CA certificate configuration (NODE_EXTRA_CA_CERTS), then retry once',
+  'network-unreachable':
+    'check that the device is online and the provider endpoint is reachable, then retry once',
   overloaded: 'the provider is busy: retry once in a minute',
   timeout: 'retry once; if it times out again, continue without it',
   'context-limit':

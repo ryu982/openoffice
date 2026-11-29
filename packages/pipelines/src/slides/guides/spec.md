@@ -103,6 +103,20 @@ Run fields: `text` (required), `sizePt` (6 to 160), `bold`, `italic`, `color`, `
 
 `url` is a local file path (absolute, or relative to the current directory and then to the spec file's folder), a `data:` URL, or an `http(s)` URL that ieumoffice downloads. The image is center-cropped to fill its box (object-fit: cover), so give the box roughly the picture's aspect ratio: a box that keeps less than half of the picture (a portrait product shot in a flat strip) lands but is reported as a warning. Up to 8 images per page. An image that cannot be read is dropped and listed in `detail.imageFailures`.
 
+## Editable effects
+
+Each effect is optional. Keep the page within the canvas after rotation, and use effects that the chosen design calls for.
+
+- `background` and shape `fill` accept a hex color, a linear gradient, or a path gradient. Linear example: `{"kind":"linear","angleDeg":45,"stops":[{"offset":0,"color":"#11223380"},{"offset":1,"color":"#445566"}]}`. Use 2–32 stops in ascending offset order between 0 and 1. Angles are clockwise degrees from -360 to 360.
+- Path gradient: `{"kind":"path","path":"circle","stops":[...]}`. The path is `circle`, `rect`, or `shape`. Optional `focus` holds `left`, `top`, `right`, and `bottom` insets from 0 to 1. Omit it for a centered focus.
+- Shape `fill` also accepts `{"kind":"pattern","preset":"weave","foreground":"#112233","background":"#FFFFFF"}`. Presets are `divot`, `ltHorz`, `narHorz`, `smConfetti`, `weave`, and `ltUpDiag`.
+- `stroke` keeps `color` and `widthPt`. Its optional `gradient` is a linear gradient that takes precedence over the solid color. Optional `dash` is `solid`, `sysDot`, `sysDash`, `dash`, `dashDot`, `lgDash`, `lgDashDot`, or `lgDashDotDot`.
+- The optional shape `rotationDeg` uses clockwise degrees from -360 to 360. For an editable freeform path, add `geometry: {"width":100,"height":100,"commands":[{"op":"M","points":[0,0]},{"op":"L","points":[100,100]}]}`. The width and height define a positive local coordinate space. Start with `M`. Use up to 128 commands with 2 points for `M` or `L`, 6 for `C`, 4 for `Q`, and none for `Z`. Each number must lie within the corresponding width or height.
+- Optional shape `effects` can contain `outerShadow: {"color":"#00000080","blurPx":8,"distancePx":12,"angleDeg":45}` and `glow: {"color":"#34567880","radiusPx":6}`. Lengths are 0–128 px, and the shadow angle is -360 to 360 degrees.
+- Optional run `gradient` overrides its solid `color` with a linear gradient. Fill, stroke, gradient-stop, outer-shadow, and glow colors accept `#RRGGBBAA`. Keep a plain run color in `#RRGGBB`.
+
+Invalid optional effects are omitted with a validation warning. If an invalid optional fill was the only paint on a shape with readable text, the shape and its text still land. All effect colors, including the two pattern colors and gradient stops, are counted in the palette by RGB.
+
 ## Validation
 
 Elements missing numeric geometry, lying fully outside the canvas, or of an unknown type are dropped with a warning; boxes that stick out are clamped to the canvas. Text elements without any text and shapes without fill or stroke are dropped. Two text boxes on one page with identical or near-identical text (a subtitle restating the chart caption) are kept but warned about, as is an image box that crops away more than half of its picture. A page with no surviving element fails; the deck fails only when no page survives. Everything dropped or warned about is reported in `detail.issues` per page. Up to 48 elements per page.
