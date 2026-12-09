@@ -133,8 +133,8 @@ test.describe('home new-document tiles, dragged into a new order', () => {
         .poll(() => tileKinds(page))
         .toEqual(['pdf', 'hwp', 'docx', 'pptx', 'md', 'html', 'xmind', 'drawio', 'whiteboard'])
 
-      // Markdown dragged onto PDF
-      await tile('md').hover()
+      // Markdown dragged onto PDF, picked up by its icon: the whole tile comes along
+      await tile('md').locator('img').hover()
       await page.mouse.down()
       await tile('docx').hover({ force: true })
       await tile('pdf').hover({ force: true })
