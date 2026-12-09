@@ -22,6 +22,7 @@ GenOffice otevírá a upravuje dokumenty Hangul `.hwp` a `.hwpx` na kartě a pod
 - Otevřete sloupec poznámek z horní lišty nebo přes **Vložit > Poznámka** a čtěte, přidávejte, upravujte či mažte prosté textové poznámky vedle dokumentu.
 - Podporuje klávesové zkratky pro úpravy dokumentů Hangul, značky odstavců na vodorovném pravítku, Kopírování formátu (**Alt+C**), převod Hanja (**F9** / klávesa Hanja) a Informace o dokumentu (**Ctrl+Q,I**).
 - **Zobrazit ▸ Rozdělit okno vedle sebe / nad sebou** zobrazí jeden dokument ve dvou panelech. Každý panel se posouvá samostatně, kurzor a zpět jsou společné, takže vyjmutí v jednom panelu a vložení do druhého hned změní oba. Klepnutím na druhý panel v něm pokračujete v úpravách. Tažením čáry mezi panely měníte jejich velikost; dotažením k okraji nebo volbou **Zrušit rozdělení** jeden zavřete.
+- Zaškrtněte **Pages side by side** (stránky vedle sebe) vpravo na stavovém řádku a při oddálení se zobrazí vedle sebe tolik stránek, kolik se vejde na šířku okna (2, 3 nebo více); po opětovném přiblížení se zobrazení vrátí k jedné stránce. Po zrušení zaškrtnutí uvidíte jednu stránku na řádek. Volba zůstane uložena i pro příště a je to stejné nastavení jako **Page layout ▸ Auto** v **View ▸ Zoom...**.
 - Volitelný panel AI a [příkazy terminálu](help://cli) (`ieumoffice hwp read`, `ieumoffice hwp apply`) dokážou číst a upravovat text, styly, tabulky, rovnice, rozvržení stránky, osnovu i výsledky hledání; každá úprava AI představuje jediný krok zpět.
 
 ## Obsah: vytvoření a aktualizace
