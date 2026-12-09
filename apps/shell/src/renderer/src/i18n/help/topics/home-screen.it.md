@@ -44,7 +44,7 @@ I piccoli riquadri sotto **Crea nuovo** creano un nuovo documento in un solo pas
 
 Il nuovo file viene creato nella cartella attualmente selezionata nella barra laterale; se non è selezionata alcuna, va nella cartella predefinita.
 
-Per nascondere i riquadri o cambiarne l’ordine, usa **Nuovi documenti nella Home** in Impostazioni → Generale. Un tipo disattivato sparisce solo dai riquadri e dai menu Nuovo; i suoi file si aprono come prima. Nella Home, ⌘N/Ctrl+N crea il primo tipo ancora visibile. Disattivare un editor in Impostazioni → Editor e IA è un’altra cosa: spariscono anche i suoi riquadri e le sue voci di menu, e aprire i suoi file chiede prima conferma.
+Per nascondere i riquadri o cambiarne l’ordine, usa **Nuovi documenti nella Home** in Impostazioni → Generale. Puoi cambiare l’ordine anche direttamente nella Home trascinando un riquadro in un’altra posizione; l’ordine viene salvato nella stessa impostazione. Un tipo disattivato sparisce solo dai riquadri e dai menu Nuovo; i suoi file si aprono come prima. Nella Home, ⌘N/Ctrl+N crea il primo tipo ancora visibile. Disattivare un editor in Impostazioni → Editor e IA è un’altra cosa: spariscono anche i suoi riquadri e le sue voci di menu, e aprire i suoi file chiede prima conferma.
 
 Cosa fanno alcuni riquadri:
 

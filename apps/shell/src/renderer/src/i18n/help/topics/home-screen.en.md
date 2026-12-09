@@ -44,7 +44,7 @@ The small tiles under **Create new** make a new document in one step. Each tile 
 
 The new file lands in the folder currently selected in the sidebar; with no selection it goes to the default folder.
 
-To hide tiles or change their order, use **New documents on Home** under Settings → General. A type you turn off only leaves the tiles and the New menus; files of that type still open as before. On Home, ⌘N/Ctrl+N creates the first type still shown. Turning an editor off under Settings → Editors and AI is different: its tiles and menu entries go as well, and opening its files asks first.
+To hide tiles or change their order, use **New documents on Home** under Settings → General. You can also change the order right on Home by dragging a tile to a new place; that order is saved in the same setting. A type you turn off only leaves the tiles and the New menus; files of that type still open as before. On Home, ⌘N/Ctrl+N creates the first type still shown. Turning an editor off under Settings → Editors and AI is different: its tiles and menu entries go as well, and opening its files asks first.
 
 What some of the tiles do:
 

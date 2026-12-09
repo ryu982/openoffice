@@ -44,7 +44,7 @@ De kleine tegels onder **Nieuw maken** maken met één stap een nieuw document. 
 
 Het nieuwe bestand komt in de map die op dat moment in de zijbalk geselecteerd is; is er geen selectie, dan gaat het naar de standaardmap.
 
-Om tegels te verbergen of de volgorde te wijzigen, gebruik je **Nieuwe documenten op Start** onder Instellingen → Algemeen. Een uitgeschakeld type verdwijnt alleen uit de tegels en de menu’s Nieuw; bestanden van dat type openen nog zoals altijd. Op Start maakt ⌘N/Ctrl+N het eerste type dat nog zichtbaar is. Een editor uitzetten onder Instellingen → Editors en AI is iets anders: ook zijn tegels en menu-items verdwijnen, en bij het openen van zijn bestanden wordt eerst gevraagd.
+Om tegels te verbergen of de volgorde te wijzigen, gebruik je **Nieuwe documenten op Start** onder Instellingen → Algemeen. Je kunt de volgorde ook direct op Start wijzigen door een tegel naar een andere plek te slepen; die volgorde wordt in dezelfde instelling opgeslagen. Een uitgeschakeld type verdwijnt alleen uit de tegels en de menu’s Nieuw; bestanden van dat type openen nog zoals altijd. Op Start maakt ⌘N/Ctrl+N het eerste type dat nog zichtbaar is. Een editor uitzetten onder Instellingen → Editors en AI is iets anders: ook zijn tegels en menu-items verdwijnen, en bij het openen van zijn bestanden wordt eerst gevraagd.
 
 Wat sommige tegels doen:
 
