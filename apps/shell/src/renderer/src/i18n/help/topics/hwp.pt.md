@@ -22,6 +22,7 @@ O GenOffice abre e edita documentos Hangul `.hwp` e `.hwpx` em uma guia, com ata
 - Abra a coluna de notas pela barra superior ou em **Inserir > Nota** para ler, adicionar, editar e excluir notas em texto simples ao lado do documento.
 - Suporta atalhos de edição para documentos Hangul, marcadores de parágrafo na régua horizontal, Copiar formatação (**Alt+C**), conversão de Hanja (**F9** / tecla Hanja) e Informações do documento (**Ctrl+Q,I**).
 - **Exibir ▸ Dividir janela lado a lado / em cima e embaixo** mostra um documento em dois painéis. Cada painel rola sozinho; o cursor e o desfazer são compartilhados, então recortar em um painel e colar no outro muda os dois na hora. Clique no outro painel para continuar editando ali. Arraste a linha entre os painéis para mudar o tamanho; empurre-a até a borda ou escolha **Remover divisão** para fechar um deles.
+- Marque **Pages side by side** (páginas lado a lado) à direita da barra de status para mostrar, ao diminuir o zoom, quantas páginas couberem lado a lado na largura da janela (2, 3 ou mais); ao aumentar o zoom, volta a uma página. Desmarque para ver uma página por linha. A escolha fica guardada para a próxima vez e é a mesma configuração de **Page layout ▸ Auto** em **View ▸ Zoom...**.
 - O painel de IA opcional e os [comandos de terminal](help://cli) (`ieumoffice hwp read`, `ieumoffice hwp apply`) podem ler e editar texto, estilos, tabelas, equações, layout de página, estrutura e resultados de pesquisa; cada edição de IA equivale a uma única etapa de desfazer.
 
 ## Sumário: criar e atualizar

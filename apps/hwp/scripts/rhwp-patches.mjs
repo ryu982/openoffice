@@ -71,6 +71,12 @@
  *   beside it and trades places with it on a press. The patch only registers the commands, puts
  *   them into the View menu and opens the window function the app calls.
  *
+ * studio-page-arrange
+ *   쪽 모아 보기: the studio arranges pages side by side by itself when zoomed out (its `auto`
+ *   page arrangement), but only its zoom dialog sets that, and new users start on one page a
+ *   row. studio-plugin/page-arrange.mjs puts a check box for it at the right of the status bar;
+ *   the patch only hands it the studio's event bus and settings, from main.ts.
+ *
  * studio-hancom-cell-props-block
  *   The studio's 표/셀 속성 writes its cell tab into the cell the caret is in, even when
  *   it was opened on a cell block. Hangul writes it into every selected cell. The
@@ -279,6 +285,7 @@ import { CLIPBOARD_HTML_MODULE } from '../studio-plugin/clipboard-html.mjs'
 import { AGENT_PLUGIN_ID, EASY_WORDS_COMMAND } from '../studio-plugin/agent-plugin.mjs'
 import { HANCOM_KEYS_MODULE, studioCommandIds } from '../studio-plugin/hancom-keys.mjs'
 import { NOTE_TEXT_MODULE } from '../studio-plugin/note-text.mjs'
+import { PAGE_ARRANGE_MODULE } from '../studio-plugin/page-arrange.mjs'
 import { PC_FONTS_MODULE } from '../studio-plugin/pc-fonts.mjs'
 import { RULER_MARKS_MODULE } from '../studio-plugin/ruler-marks.mjs'
 import { SPLIT_WINDOW_MODULE } from '../studio-plugin/split-window.mjs'
@@ -326,6 +333,9 @@ export { RULER_MARKS_MODULE }
 
 /** Module specifier the studio-split-window patch imports; build-studio.mjs aliases it. */
 export { SPLIT_WINDOW_MODULE }
+
+/** Module specifier the studio-page-arrange patch imports; build-studio.mjs aliases it. */
+export { PAGE_ARRANGE_MODULE }
 
 /** Module specifier the studio-wheel-zoom patch imports; build-studio.mjs aliases it. */
 export const WHEEL_ZOOM_MODULE = '@ieum/wheel-zoom'
@@ -1156,6 +1166,27 @@ const PATCHES = {
           'registry.registerAll(splitWindowCommands(getLocale()));\n' +
           'installSplitWindowMenuItems(document, getLocale());\n' +
           'installSplitWindowHost(window, dispatcher);',
+      },
+    ],
+  },
+  // 쪽 모아 보기: the status bar's check box for the automatic page arrangement
+  // (studio-plugin/page-arrange.mjs), given the studio's own event bus and settings. Both finds
+  // are the first lines of the studio-hancom-commands replacements, which run first; the status
+  // bar is in index.html, parsed before this module script runs.
+  'studio-page-arrange': {
+    file: /[\\/]rhwp-studio[\\/]src[\\/]main\.ts$/,
+    edits: [
+      {
+        find: "import { initI18n, t } from '@/i18n/index.ts';",
+        replace:
+          "import { initI18n, t } from '@/i18n/index.ts';\n" +
+          `import { installAutoPages } from '${PAGE_ARRANGE_MODULE}';`,
+      },
+      {
+        find: 'registry.registerAll(toolCommands);',
+        replace:
+          'registry.registerAll(toolCommands);\n' +
+          'installAutoPages(document, { eventBus, userSettings, locale: getLocale() });',
       },
     ],
   },
@@ -3865,6 +3896,7 @@ export const STUDIO_PATCHES = /** @type {const} */ ([
   'studio-hancom-labels',
   'studio-hancom-commands',
   'studio-split-window',
+  'studio-page-arrange',
   'studio-hancom-equal-cells',
   'studio-hancom-chords',
   'studio-hancom-page-number',
@@ -4027,6 +4059,26 @@ export const pluginHooks = [
   },
   { file: 'src/view/viewport-manager.ts', needles: ['getZoom(): number'] },
   { file: 'index.html', needles: ['<div id="scroll-content"></div>'] },
+  // the status bar's 쪽 모아 보기 box (studio-plugin/page-arrange.mjs): where it goes, the
+  // settings it stores the arrangement in, and the event the view and the zoom dialog share
+  { file: 'index.html', needles: ['<footer id="status-bar">', '<span class="stb-right">'] },
+  {
+    file: 'src/core/user-settings.ts',
+    needles: [
+      'getViewSettings(): ViewSettings',
+      'pageArrangement: PageArrangement;',
+      'pageMovement: PageMovementSettings;',
+      'setPageViewSettings(',
+    ],
+  },
+  {
+    file: 'src/view/canvas-view.ts',
+    needles: ["eventBus.on('page-view-settings-changed', (payload) => {"],
+  },
+  {
+    file: 'src/view/page-arrangement.ts',
+    needles: ["| { kind: 'auto' }", "| { kind: 'single' }"],
+  },
   { file: 'src/automation/types.ts', needles: ['registerCommand(def: ExtCommandDef): void'] },
 ]
 

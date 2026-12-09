@@ -33,6 +33,7 @@ import {
   FORMAT_COPY_MODULE,
   HANCOM_KEYS_MODULE,
   NOTE_TEXT_MODULE,
+  PAGE_ARRANGE_MODULE,
   PC_FONTS_MODULE,
   RULER_MARKS_MODULE,
   SPLIT_WINDOW_MODULE,
@@ -104,6 +105,7 @@ const NOTE_TEXT = join(PLUGIN_DIR, 'note-text.mjs')
 const TEXTBOX_EDIT = join(PLUGIN_DIR, 'textbox-edit.mjs')
 const RULER_MARKS = join(PLUGIN_DIR, 'ruler-marks.mjs')
 const SPLIT_WINDOW = join(PLUGIN_DIR, 'split-window.mjs')
+const PAGE_ARRANGE = join(PLUGIN_DIR, 'page-arrange.mjs')
 /** The Ctrl+wheel zoom steps every editor shares; it has no imports, so the studio takes it as is. */
 const WHEEL_ZOOM = join(APP, '..', '..', 'packages', 'ui', 'src', 'wheel-zoom.ts')
 const HANJA_CACHE = join(APP, 'node_modules', '.cache', 'libhangul-hanja')
@@ -268,6 +270,7 @@ async function buildStudio() {
         [TEXTBOX_EDIT_MODULE]: TEXTBOX_EDIT,
         [RULER_MARKS_MODULE]: RULER_MARKS,
         [SPLIT_WINDOW_MODULE]: SPLIT_WINDOW,
+        [PAGE_ARRANGE_MODULE]: PAGE_ARRANGE,
         [WHEEL_ZOOM_MODULE]: WHEEL_ZOOM,
       },
     },

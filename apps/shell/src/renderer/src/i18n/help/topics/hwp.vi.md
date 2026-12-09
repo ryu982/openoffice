@@ -22,6 +22,7 @@ GenOffice mở và chỉnh sửa tài liệu Hangul `.hwp` và `.hwpx` trong m�
 - Mở cột Ghi chú từ thanh trên cùng hoặc **Chèn > Ghi chú** để đọc, thêm, sửa và xóa ghi chú văn bản thuần cạnh tài liệu.
 - Hỗ trợ phím tắt chỉnh sửa tài liệu Hangul, dấu đoạn trên thước ngang, Sao chép định dạng (**Alt+C**), chuyển đổi Hanja (**F9** / phím Hanja) và Thông tin tài liệu (**Ctrl+Q,I**).
 - **Xem ▸ Chia cửa sổ: Trái phải / Trên dưới** hiển thị một tài liệu trong hai ngăn. Mỗi ngăn cuộn riêng, còn con trỏ và hoàn tác là chung, nên cắt ở ngăn này và dán ở ngăn kia sẽ thay đổi cả hai ngăn ngay lập tức. Nhấp vào ngăn kia để tiếp tục chỉnh sửa ở đó. Kéo đường giữa hai ngăn để đổi kích thước; đẩy nó ra sát mép hoặc chọn **Bỏ chia cửa sổ** để đóng một ngăn.
+- Đánh dấu **Pages side by side** (các trang cạnh nhau) ở bên phải thanh trạng thái để khi thu nhỏ, hiển thị cạnh nhau số trang vừa với chiều rộng cửa sổ (2, 3 trang trở lên); khi phóng to lại sẽ trở về một trang. Bỏ đánh dấu để xem mỗi hàng một trang. Lựa chọn được giữ cho lần sau và là cùng một thiết lập với **Page layout ▸ Auto** trong **View ▸ Zoom...**.
 - Bảng điều khiển AI tùy chọn và [lệnh dòng lệnh](help://cli) (`ieumoffice hwp read`, `ieumoffice hwp apply`) có thể đọc và chỉnh sửa văn bản, kiểu, bảng, phương trình, bố cục trang, đề cương và kết quả tìm kiếm; mỗi lần chỉnh sửa của AI là một bước hoàn tác duy nhất.
 
 ## Mục lục: tạo và cập nhật
