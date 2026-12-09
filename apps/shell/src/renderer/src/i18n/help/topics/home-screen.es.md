@@ -44,7 +44,7 @@ Los pequeños mosaicos bajo **Crear nuevo** crean un documento en un solo paso. 
 
 El archivo nuevo va a la carpeta seleccionada en la barra lateral; si no hay ninguna, va a la carpeta predeterminada.
 
-Para ocultar mosaicos o cambiar su orden, usa **Documentos nuevos en Inicio** en Configuración → General. Un tipo desactivado solo desaparece de los mosaicos y de los menús Nuevo; sus archivos se siguen abriendo igual. En Inicio, ⌘N/Ctrl+N crea el primer tipo que sigue visible. Desactivar un editor en Configuración → Editores e IA es otra cosa: también desaparecen sus mosaicos y sus entradas de menú, y al abrir sus archivos se pregunta primero.
+Para ocultar mosaicos o cambiar su orden, usa **Documentos nuevos en Inicio** en Configuración → General. También puedes cambiar el orden directamente en Inicio arrastrando un mosaico a otro lugar; ese orden se guarda en el mismo ajuste. Un tipo desactivado solo desaparece de los mosaicos y de los menús Nuevo; sus archivos se siguen abriendo igual. En Inicio, ⌘N/Ctrl+N crea el primer tipo que sigue visible. Desactivar un editor en Configuración → Editores e IA es otra cosa: también desaparecen sus mosaicos y sus entradas de menú, y al abrir sus archivos se pregunta primero.
 
 Qué hacen algunos de los mosaicos:
 

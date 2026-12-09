@@ -63,6 +63,7 @@ import {
 import { HOME_KIND_LABEL, useHomeKinds } from './SettingsHomeKinds'
 import { visibleHomeKinds, type HomeKind } from '../../shared/home-kinds'
 import { hiddenNewDocumentKinds, isEditorItemId } from '../../shared/editor-choice'
+import { arrangeShownHomeKinds, homeKindTakingPlace } from './editor-settings/home-kind-rows'
 import type { SettingsTarget } from './SettingsModal'
 import { skillUpdateDue } from './integrations-helpers'
 import { onFilesChanged } from './file-events'
@@ -157,6 +158,10 @@ const OPEN_LOCAL_EXTENSIONS =
 
 /** drag payload of home file/folder rows (JSON array of absolute paths) */
 const DRAG_PATHS_MIME = 'application/x-genoffice-paths'
+/** drag payload of a new-document tile on its way to a new place (its kind) */
+const DRAG_HOME_KIND_MIME = 'application/x-genoffice-home-kind'
+/** a kind that has a new-document tile (PDF tools is a text button below them) */
+type TileKind = Exclude<HomeKind, 'pdfTools'>
 /** hovering a collapsed folder this long while dragging expands it */
 const DRAG_EXPAND_DELAY_MS = 600
 /** expanded folders survive a home reload; the selection is per session */
@@ -1215,7 +1220,7 @@ export function Home({
 }) {
   const i18n = useI18n()
   const { t, lang } = i18n
-  const [homeKinds] = useHomeKinds()
+  const [homeKinds, setHomeKinds] = useHomeKinds()
   // the shell preload's bridge, read once so the subscription stays put
   const [choiceSource] = useState(
     () => (window as unknown as { aiOfficeEditorChoice?: AppChoiceSource }).aiOfficeEditorChoice,
@@ -1384,6 +1389,11 @@ export function Home({
   // folder row currently hovered by a drag (sidebar or table)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const dragExpandTimer = useRef<number | null>(null)
+  // a new-document tile being dragged: the tiles in the order a drop would store.
+  // The ref is what the drop stores; the state is that same value once drawn.
+  const tileDragRef = useRef<{ kind: TileKind; order: TileKind[] } | null>(null)
+  const [tileDrag, setTileDrag] = useState<{ kind: TileKind; order: TileKind[] } | null>(null)
+  const tileDragFrame = useRef<number | null>(null)
 
   const loadRoot = useCallback(() => {
     void window.aiOffice.folderRoots().then((next) => {
@@ -2061,6 +2071,56 @@ export function Home({
     pdf: () => window.aiOffice.newPdf(newFileOpts),
   }
 
+  // ── New-document tiles dragged into a new order (stored as Settings → General does) ──
+  const endTileDrag = () => {
+    if (tileDragFrame.current !== null) {
+      window.cancelAnimationFrame(tileDragFrame.current)
+      tileDragFrame.current = null
+    }
+    tileDragRef.current = null
+    setTileDrag(null)
+  }
+
+  const onTileDragStart = (event: ReactDragEvent, kind: TileKind, shown: TileKind[]) => {
+    event.dataTransfer.setData(DRAG_HOME_KIND_MIME, kind)
+    event.dataTransfer.effectAllowed = 'move'
+    tileDragRef.current = { kind, order: shown }
+    // drawn a frame later: the drag image is taken first, of the tile as it looked
+    tileDragFrame.current = window.requestAnimationFrame(() => {
+      tileDragFrame.current = null
+      setTileDrag(tileDragRef.current)
+    })
+  }
+
+  /**
+   * Over a tile (entering it counts) the dragged one takes that tile's place;
+   * over the gaps the drop is only allowed. The place is read from the tiles
+   * as drawn, so the events that arrive before the next draw all ask for the
+   * same order.
+   */
+  const onTileDragOver = (event: ReactDragEvent, over?: TileKind, shown?: TileKind[]) => {
+    if (!event.dataTransfer.types.includes(DRAG_HOME_KIND_MIME)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    const drag = tileDragRef.current
+    if (!drag || !over || !shown || over === drag.kind) return
+    const order = homeKindTakingPlace(shown, drag.kind, over)
+    if (order.every((kind, index) => kind === drag.order[index])) return
+    tileDragRef.current = { kind: drag.kind, order }
+    setTileDrag(tileDragRef.current)
+  }
+
+  // a drop anywhere else, or Esc, ends the drag without one: the tiles go back
+  const onTileDrop = (event: ReactDragEvent) => {
+    if (!event.dataTransfer.types.includes(DRAG_HOME_KIND_MIME)) return
+    event.preventDefault()
+    const drag = tileDragRef.current
+    endTileDrag()
+    if (!drag) return
+    const next = arrangeShownHomeKinds(homeKinds, drag.order)
+    if (next !== homeKinds) setHomeKinds(next)
+  }
+
   function renderQuickCards() {
     // Settings → General decides which kinds show and in what order. Every
     // editor has the AI, so the tiles carry the format name only (DESIGN.md).
@@ -2068,18 +2128,25 @@ export function Home({
       (kind): kind is Exclude<HomeKind, 'pdfTools'> => kind !== 'pdfTools',
     )
     const showPdfTools = shownKinds.includes('pdfTools')
+    // while one is dragged the tiles already stand as a drop would leave them
+    const tiles = tileDrag ? tileDrag.order.filter((kind) => tileKinds.includes(kind)) : tileKinds
     return (
       <>
         {tileKinds.length > 0 && (
           <>
             <div className="quick-group-label">{t('homeNewGroup')}</div>
-            <div className="quick-cards">
-              {tileKinds.map((kind) => (
+            <div className="quick-cards" onDragOver={(e) => onTileDragOver(e)} onDrop={onTileDrop}>
+              {tiles.map((kind) => (
                 <button
                   key={kind}
-                  className="quick-card"
+                  className={`quick-card${tileDrag?.kind === kind ? ' dragging' : ''}`}
                   data-kind={kind}
                   data-tip={HOME_KIND_LABEL[kind].sub}
+                  draggable={tiles.length > 1}
+                  onDragStart={(e) => onTileDragStart(e, kind, tiles)}
+                  onDragEnter={(e) => onTileDragOver(e, kind, tiles)}
+                  onDragOver={(e) => onTileDragOver(e, kind, tiles)}
+                  onDragEnd={endTileDrag}
                   onClick={() => void NEW_ITEM_ACTION[kind]()}
                 >
                   <FileBadge ext={kind} size={20} />

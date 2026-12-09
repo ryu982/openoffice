@@ -44,7 +44,7 @@ Os pequenos blocos em **Criar novo** criam um documento novo num só passo. Cada
 
 O arquivo novo vai parar à pasta atualmente selecionada na barra lateral; se não houver nenhuma seleção, vai para a pasta predefinida.
 
-Para ocultar blocos ou mudar a ordem, use **Novos documentos no Início** em Configurações → Geral. Um tipo desativado só sai dos blocos e dos menus Novo; os arquivos desse tipo continuam abrindo normalmente. No Início, ⌘N/Ctrl+N cria o primeiro tipo ainda visível. Desativar um editor em Configurações → Editores e IA é diferente: os blocos e itens de menu dele também somem, e abrir os arquivos dele pede confirmação antes.
+Para ocultar blocos ou mudar a ordem, use **Novos documentos no Início** em Configurações → Geral. Também é possível mudar a ordem direto no Início, arrastando um bloco para outro lugar; essa ordem fica salva na mesma configuração. Um tipo desativado só sai dos blocos e dos menus Novo; os arquivos desse tipo continuam abrindo normalmente. No Início, ⌘N/Ctrl+N cria o primeiro tipo ainda visível. Desativar um editor em Configurações → Editores e IA é diferente: os blocos e itens de menu dele também somem, e abrir os arquivos dele pede confirmação antes.
 
 O que fazem alguns dos blocos:
 

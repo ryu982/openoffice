@@ -44,7 +44,7 @@ Jubin kecil di bawah **Cipta baharu** mencipta dokumen baharu dalam satu langkah
 
 Fail baharu akan mendarat dalam folder yang sedang dipilih dalam bar sisi. Jika tiada apa-apa yang dipilih, ia akan ke folder lalai.
 
-Untuk menyembunyikan jubin atau menukar susunannya, gunakan **Dokumen baharu di Laman Utama** dalam Tetapan → Umum. Jenis yang dimatikan hanya hilang daripada jubin dan menu Baharu; fail jenis itu masih dibuka seperti biasa. Di Laman Utama, ⌘N/Ctrl+N mencipta jenis pertama yang masih dipaparkan. Mematikan editor dalam Tetapan → Editor dan AI adalah berbeza: jubin dan item menunya juga hilang, dan membuka failnya akan ditanya dahulu.
+Untuk menyembunyikan jubin atau menukar susunannya, gunakan **Dokumen baharu di Laman Utama** dalam Tetapan → Umum. Susunan juga boleh ditukar terus di Laman Utama dengan menyeret jubin ke tempat baharu; susunan itu disimpan dalam tetapan yang sama. Jenis yang dimatikan hanya hilang daripada jubin dan menu Baharu; fail jenis itu masih dibuka seperti biasa. Di Laman Utama, ⌘N/Ctrl+N mencipta jenis pertama yang masih dipaparkan. Mematikan editor dalam Tetapan → Editor dan AI adalah berbeza: jubin dan item menunya juga hilang, dan membuka failnya akan ditanya dahulu.
 
 Apa yang dilakukan oleh beberapa jubin:
 
