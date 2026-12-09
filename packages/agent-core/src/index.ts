@@ -13,6 +13,84 @@ export type {
   ToolDisplay,
   ToolExecution,
 } from './types'
+export {
+  ASK_QUESTIONS_TOOL,
+  ASK_QUESTIONS_TOOLS_OFF_PROMPT,
+  createAskQuestionsSkill,
+} from './ask-questions-skill'
+export type { AskQuestionsDeps, AskQuestionsSkill } from './ask-questions-skill'
+export {
+  A2UI_PROTOCOL_VERSION,
+  QUESTION_CARD_CATALOG_ID,
+  QUESTION_CARD_COMPONENT_PROPS,
+  QUESTION_CARD_MAX_ERRORS,
+  QUESTION_CARD_MAX_INPUTS,
+  QUESTION_CARD_MAX_OPTIONS,
+  QUESTION_CARD_RESERVED_ID_PREFIX,
+  QUESTION_SKIP_ACTION,
+  QUESTION_SKIP_COMPONENT_ID,
+  QUESTION_SUBMIT_ACTION,
+  QUESTION_SUBMIT_COMPONENT_ID,
+  emptyAnswerOf,
+  fitAnswer,
+  questionAnswerAction,
+  repairQuestionSurfaceInput,
+  skipAction,
+  submitAction,
+  validateQuestionSurface,
+} from './a2ui-question-card'
+export type {
+  A2uiActionMessage,
+  CheckBoxInput,
+  ChoicePickerInput,
+  QuestionAnswerValue,
+  QuestionAnswers,
+  QuestionCardAnswer,
+  QuestionCardRequest,
+  QuestionChoiceOption,
+  QuestionComponentName,
+  QuestionInput,
+  QuestionInputKind,
+  QuestionSkipMessage,
+  QuestionSubmitContext,
+  QuestionSubmitMessage,
+  QuestionSurfaceValidation,
+  QuestionSurfaceView,
+  SliderInput,
+  TextFieldInput,
+} from './a2ui-question-card'
+export { parseQuestionAction, readQuestionRecord } from './question-record'
+export type {
+  QuestionRecord,
+  QuestionRecordShape,
+  QuestionRecordSource,
+  RecordedAnswer,
+  RecordedAnswerLine,
+} from './question-record'
+export {
+  DEFAULT_FOOTER_RAIL_RATIO,
+  DEFAULT_MAX_ACCENT_REPEATS,
+  DEFAULT_MAX_PALETTE_COLORS_PER_PAGE,
+  DEFAULT_MAX_QUALITY_FIX_ROUNDS,
+  DEFAULT_MAX_RAW_HEX_OUTSIDE_ROOT,
+  auditHtmlQuality,
+  auditSlideContentQuality,
+  auditWhiteboardQuality,
+  extractRequestedAesthetics,
+  formatQualityReminder,
+} from './quality-audit'
+export type {
+  QualityAuditContext,
+  QualityFinding,
+  QualityFindingCode,
+  QualitySeverity,
+  RequestedAesthetics,
+  SlideAuditElement,
+  SlideAuditInput,
+  SlideAuditRun,
+  WhiteboardAuditObject,
+  WhiteboardAuditPage,
+} from './quality-audit'
 export { composeSkills } from './skill'
 export { attachedImageNote } from './attached-images'
 export { undoDoubledEscapes, undoDoubledEscapesInList } from './doubled-escapes'
@@ -105,7 +183,9 @@ export type {
 export {
   AgentLoop,
   COMPLETED_VIA_TOOLS_TEXT,
+  DEFAULT_MAX_STALL_TURNS,
   DEFAULT_MAX_TURNS,
+  DEFAULT_TOOL_TIMEOUTS_MS,
   MATERIAL_NOT_INSTRUCTIONS,
   TOOL_ABORTED_OUTPUT,
   TOOLS_UNAVAILABLE_NOTE,
@@ -134,6 +214,7 @@ export {
 } from './context-budget'
 export type { ContextWarning } from './context-budget'
 export { streamText } from './stream-text'
+export { runToolTask, type ToolTaskOptions, type ToolTaskOutcome } from './tool-task'
 export type { StreamTextOptions, StreamTextOutcome } from './stream-text'
 export type {
   IpcContextGate,
@@ -178,3 +259,5 @@ export type {
 } from './user-mcp-skill'
 export * from './skill-mcp-refs'
 export * from './skill-editors'
+export * from './pseudonym'
+export { isOutboundToolName } from './outbound'

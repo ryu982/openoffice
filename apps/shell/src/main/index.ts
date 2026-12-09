@@ -4,15 +4,17 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
+  type Dirent,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { release } from 'node:os'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import {
   BrowserWindow,
   Menu,
@@ -78,6 +80,10 @@ import {
   DEFAULT_SAVE_DIR_KEY,
   defaultSaveDirFallback,
   DROP_OPEN_CHANNEL,
+  USER_FILE_PATHS_SEEN_CHANNEL,
+  seenFilePaths,
+  isBesideDocument,
+  sharedPathGrants,
   GITHUB_REPO_URL,
   appMenuLabels,
   contextMenuLabels,
@@ -120,11 +126,13 @@ import {
   agentSkillNoticeDue,
   markAgentSkillNoticeSeen,
   readAppSettings,
+  readProjectsSettings,
   writeAgentPrefs,
   writeAppSetting,
   writeAppSettings,
   writeAppSettingThen,
 } from './app-settings'
+import { registerMobileStoreIpc } from './mobile-store'
 import {
   builtinSkillsDirFor,
   createTemplateTabs,
@@ -141,6 +149,14 @@ import { installCliLinkBestEffort } from './cli-link'
 import { createDefaultAppService, execFileRunner } from './default-app'
 import { registerIntegrationsIpc } from './integrations-ipc'
 import { registerResultStoreIpc } from './result-store-ipc'
+import { VersionTimelineStore } from '@genoffice/electron-utils'
+import { registerVersionTimelineIpc } from './version-timeline-ipc'
+import { registerDiagnosticsIpc } from './diagnostics-bundle'
+import { openQuickSwitcherWindow, registerQuickSwitcherIpc } from './quick-switcher-window'
+import { quickSwitcherCommandText } from '../shared/quick-switcher-commands-i18n'
+import { registerGenerateEditorIpc } from './generate/generate-editor-ipc'
+import { openGenerateWindowForDocument } from './generate/generate-window'
+import { builtinCraftDirFor } from './user-skills/builtin-craft-dir'
 import { FEEDBACK_SURVEY_URL, feedbackDetails, feedbackText, platformLabel } from './feedback'
 import { registerDriveIpc, type DriveService } from './drive/drive-ipc'
 import { registerEditorChoiceIpc, type EditorChoiceService } from './editor-choice-main'
@@ -151,6 +167,11 @@ import { createEditorEntrances } from './editor-entrances'
 import { writeDocumentFileOnly } from './document-file-only'
 import { setEditorEntranceAsker } from '@genoffice/electron-utils/editor-entrance'
 import { aiFeaturesOn, appChoice } from '@genoffice/electron-utils/app-choice'
+import {
+  installProxyRoutingDispatcher,
+  redactProxyUrl,
+  resolveProxyUrlFromEnv,
+} from '@genoffice/electron-utils/proxy-dispatcher'
 import {
   editorItemOfTabKind,
   hiddenNewDocumentKinds,
@@ -169,6 +190,7 @@ import {
   attachableMaxBytes,
   diagramPictureExtOfName,
   parseFileToText,
+  rhwpWasmPath,
   stopParseSidecar,
 } from '@genoffice/file-parse'
 import { createDocList } from './doc-picker/doc-list'
@@ -232,28 +254,33 @@ import {
   type McpSettings,
 } from './mcp/app-mcp'
 import { createCliRunner } from './mcp/cli-runner'
-import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
+import { DEFAULT_MCP_PORT } from './mcp/constants'
 import { createDocsControl, installDocsBridge } from './mcp/docs-bridge'
 import { createSlidesControl } from './mcp/slides-bridge'
 import { createSheetsControl, installSheetsBridge } from './mcp/sheets-bridge'
 import { createOpenDocumentsControl, createOpenTargetResolver } from './mcp/open-documents-bridge'
 import { createDiagramControl } from './mcp/diagram-bridge'
 import { createWhiteboardControl } from './mcp/whiteboard-bridge'
-import { sanitizeFileBase } from './mcp/tools/document-tools'
+import { sanitizeFileBase } from './mcp/file-base'
 import { createFileViaCli } from './mcp/headless-cli'
 import {
   configureSheetsRuntime,
   exportSheetsPdfHeadless,
+  getActiveSheetsWebContents,
   hasActiveQueuedWorkbook,
+  hasQueuedWorkbookForView,
   installSheetsMenu,
   markSheetsShuttingDown,
+  notifyQueuedWorkbookLoadFailed,
+  nudgeQueuedWorkbook,
+  queueWorkbookForView,
   resolveSheetsSessionPath,
   markSheetsUnsavedNew,
   markSheetsUntitledPath,
   unmarkSheetsUnsavedNew,
   sheetsSuggestedPathTaken,
   authorizeMcpSheetWrite,
-  sendSheetsMenuAction,
+  setSheetsRetryNewBlankHook,
   sheetsFileRenamed,
   setSheetsCloseTabHook,
   setSheetsExtraFileMenuItems,
@@ -291,6 +318,7 @@ import {
   pdfFileRenamed,
   requestPdfPageImages,
   requestPdfSaveAsOutcome,
+  requestPdfSplitDialog,
   pdfCloseCancelled,
   sendPdfPrintRequest,
   setPdfRenamedHook,
@@ -298,10 +326,8 @@ import {
   setPdfSaveAsInFlight,
 } from '../../../pdf/src/main/pdf-main'
 import { PDF_CHANNELS } from '../../../pdf/src/shared/ipc'
-import { convertPdfFileToDocxLocalWithPrompt, PdfLoadError } from './pdf2docx-local'
+import { convertPdfFileViaJobWithPrompt, PdfLoadError } from './pdf2docx-local'
 import { insertIntoNoteTab, openNoteTab, type NoteTabHost } from './pdf-note-tabs'
-import { convertPdfFileToPptxLocalWithPrompt } from './pdf2pptx-local'
-import { convertPdfFileToXlsxLocalWithPrompt } from './pdf2xlsx-local'
 import { closePdfPasswordDialog, promptPdfPassword } from './pdf-password-dialog'
 import { createDocumentPasswordPrompt } from './document-password-prompt'
 import {
@@ -344,7 +370,10 @@ import {
   requestHwpPreview,
   requestHwpPrint,
   requestHwpSave,
+  requestHwpSubmissionSave,
   setHwpFileSavedHook,
+  setHwpGosuBuilder,
+  setHwpPasswordPrompt,
 } from '../../../hwp/src/main/hwp-main'
 import {
   HWP_DEFAULT_FORMAT_KEY,
@@ -372,6 +401,7 @@ import {
 } from '../../../html/src/main/html-main'
 import {
   configureMindmapRuntime,
+  exportMindmapPdfHeadless,
   mindmapFileRenamed,
   mindmapSaveToPath,
   requestMindmapSave,
@@ -387,6 +417,7 @@ import {
   EPUB_ASSET_SCHEME_PRIVILEGE,
   configureEpubRuntime,
   epubFileRenamed,
+  exportEpubPdfHeadless,
   registerEpubAssetProtocol,
   requestEpubSave,
   sendEpubMenuCommand,
@@ -398,6 +429,7 @@ import { migrateJobRecords } from './pdf-structure/job-migration'
 import {
   DRAWIO_SCHEME_PRIVILEGE,
   configureDiagramRuntime,
+  drawioBundleDir,
   diagramFileRenamed,
   diagramHasRecoveryCopy,
   diagramOpenRefusal,
@@ -465,24 +497,26 @@ import {
 } from '@genoffice/ui/ai-panel-prefs'
 import type { DocumentTabKind, TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
-import { SPLIT_TABS_CHANNELS } from '../shared/split-view-api'
+import { SPLIT_TABS_CHANNELS, splitsInEditor } from '../shared/split-view-api'
 import type {
   SplitDropIntent,
   SplitHint,
   SplitOrientation,
   SplitViewState,
 } from '../shared/split-view-api'
-import { TAB_STRIP_HEIGHT } from '../shared/tab-drag-geometry'
+import { TAB_STRIP_HEIGHT, tabStripHeight } from '../shared/tab-drag-geometry'
 import { SHELL_SUBSCRIPTION_CHANNELS, isSubscriptionProviderId } from '../shared/subscription-api'
 import {
   SUBSCRIPTION_CHATGPT_USAGE_URL,
   SUBSCRIPTION_INSTALL_URLS,
   initSubscriptionChildTracking,
+  removeTrackedTempDirsSync,
   sharedSubscriptionStatuses,
   shutdownSubscriptionChildren,
   subscriptionConnectHelpUrl,
   trackedSubscriptionChildCount,
 } from '@genoffice/ai-provider/subscription'
+import { closeAllAntigravityPanelSessions } from '@genoffice/ai-provider'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
 import { crashLogPath, memoryFigures, startCrashWatch, startLowMemoryWatch } from './crash-watch'
@@ -584,8 +618,27 @@ import {
   type ProjectWindow,
 } from './projects/project-ipc'
 import { PROJECT_UNAVAILABLE, ProjectFolderTools, type DownloadAsk } from './projects/project-tools'
-import { runHeadlessExport, type HeadlessExporters } from './headless-export'
-import { TabManager, canonicalPath, type DetachedTab } from './tab-manager'
+import {
+  runExporterWithLegacyConversion,
+  runHeadlessExport,
+  type HeadlessExporters,
+} from './headless-export'
+import {
+  nodeRenderPagesCommand,
+  parseHeadlessRenderPagesArgv,
+  RENDER_PROFILE_PREFIX,
+  renderPagesStderrLine,
+  renderPagesStdoutLine,
+  rhwpOpenForRender,
+  runHeadlessRenderPages,
+  sweepStaleRenderProfiles,
+} from './headless-render-pages'
+import {
+  TabManager,
+  canonicalPath,
+  createTargetedWorkbookNudger,
+  type DetachedTab,
+} from './tab-manager'
 import { shellWindowTitle } from './window-title'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
@@ -599,12 +652,32 @@ import {
   type SplitMemory,
 } from './split-memory'
 import { SPLIT_EVEN_RATIO, decideSplitDrop, paneRects, splitDropZone } from './split-layout'
-import { configureGenerateWindow } from './generate/generate-window'
-import { configurePdfToolsWindow, openPdfToolsWithFile } from './pdf-tools/pdf-tools-window'
 import {
+  currentFilePanelInset,
+  filePanelKeyAction,
+  filePanelScaleChanged,
+  installFilePanel,
+  notifyFilePanelQuickLookChanged,
+  notifyFilePanelQuickLookStep,
+  registerFilePanelIpc,
+  toggleFilePanel,
+  withFilePanelMenuItem,
+} from './file-panel'
+import { FILE_PANEL_SETTINGS_KEY } from '../shared/file-panel-api'
+import { configureGenerateWindow } from './generate/generate-window'
+import {
+  cleanupPdfToolsOnQuit,
+  configurePdfToolsWindow,
+  openPdfToolsWithFile,
+} from './pdf-tools/pdf-tools-window'
+import {
+  closeFilePanelQuickLook,
   configureQuickLookWindow,
+  handleEditorFocusForQuickLook,
+  handleShellWindowBlurForQuickLook,
   notifyQuickLookLangOrThemeChanged,
   shouldKeepQuickLookInTray,
+  showFilePanelQuickLook,
   stopQuickLookRuntime,
 } from './quick-look/quick-look-window'
 import { normalizeQuickLookSettings } from '../shared/quick-look-home'
@@ -625,11 +698,11 @@ import {
 } from './agent/agent-window'
 import { queueSkillHandoffFor } from '@genoffice/electron-utils/generate-handoff'
 import { openMarkdownAsHangul, type MarkdownImportDeps } from './hwp-import'
-import { startAgentMcpServer } from './agent/agent-mcp'
 import { sweepAgentSessionFolders } from './agent/agent-session-folders'
 import { userSkillsManageGate } from './agent/agent-skills'
 import {
   buildAgentSkillBundle,
+  startAntigravityAgentSession,
   startClaudeAgentSession,
   startCodexAgentSession,
 } from '@genoffice/ai-provider/agent-session'
@@ -637,6 +710,7 @@ import { normalizeAgentPrefs } from '../shared/agent-api'
 import {
   droppedSkillSourceOf,
   normalizeAiSettings,
+  setAiProxyRouteResolver,
   setAiSecretCodec,
   type AiSettings,
 } from '@genoffice/ai-provider'
@@ -724,6 +798,13 @@ import {
   takeTornTab,
 } from './detached-windows'
 import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater } from './updater'
+import {
+  bundledPythonStatus,
+  startBundledPythonCheck,
+  stopBundledPythonCheck,
+} from './bundled-python'
+import { gosuBuilder, stopGosuBuilds } from './gosu-build'
+import { agentCommandEnvOf, appInstallDirs } from './agent/agent-command-env'
 import { cancelUpdateRestart, reopenedByInstaller, updateRestartRequested } from './update-restart'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
@@ -763,6 +844,57 @@ const headlessArgv = parseHeadlessExportArgv(process.argv)
 if (headlessArgv.kind !== 'none') {
   setHeadlessMode(true)
   app.dock?.hide()
+}
+
+/**
+ * `--headless-render-pages <in.hwpx> <outdir>`: page SVGs of a Hangul document
+ * by the app's own engine, for external tools (headless-render-pages.ts). No
+ * window, no lock, and a throwaway profile so the run needs nothing but read
+ * access to the install folder and write access to temp. Chromium rewrites the
+ * profile while it shuts down, so each run removes those earlier runs left.
+ */
+const renderPagesArgv = parseHeadlessRenderPagesArgv(process.argv)
+let renderPagesProfile: string | null = null
+if (renderPagesArgv.kind !== 'none') {
+  setHeadlessMode(true)
+  app.dock?.hide()
+  try {
+    renderPagesProfile = mkdtempSync(join(tmpdir(), RENDER_PROFILE_PREFIX))
+    app.setPath('userData', renderPagesProfile)
+  } catch {
+    // an unwritable temp still renders: the profile only matters to Chromium
+  }
+  sweepStaleRenderProfiles(tmpdir(), renderPagesProfile)
+}
+
+/** Writes one line and waits for the pipe to take it (app.exit would cut it off), at most 2s. */
+function writeLineAndFlush(stream: NodeJS.WriteStream, line: string): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const bail = setTimeout(resolve, 2000)
+    stream.write(line, () => {
+      clearTimeout(bail)
+      resolve()
+    })
+  })
+}
+
+/** The whole `--headless-render-pages` run: one stdout line `pages N` or one stderr line, then exit. */
+async function runHeadlessRenderPagesEntry(
+  parsed: Exclude<typeof renderPagesArgv, { kind: 'none' }>,
+): Promise<void> {
+  if (parsed.kind === 'error') {
+    await writeLineAndFlush(process.stderr, renderPagesStderrLine(parsed.message))
+    app.exit(HEADLESS_EXIT.badArgs)
+    return
+  }
+  const outcome = await runHeadlessRenderPages(parsed, rhwpOpenForRender(rhwpWasmPath))
+  if (outcome.ok) {
+    await writeLineAndFlush(process.stdout, renderPagesStdoutLine(outcome.pages))
+    app.exit(0)
+  } else {
+    await writeLineAndFlush(process.stderr, renderPagesStderrLine(outcome.message))
+    app.exit(outcome.code)
+  }
 }
 
 /**
@@ -808,7 +940,8 @@ const HWP_OUT = app.isPackaged
 const EPUB_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'epub')
   : join(APPS_ROOT, 'epub', 'out')
-// the draw.io bundle sits beside the renderer (out/drawio; modules/diagram/drawio packaged)
+// the draw.io bundle sits beside the renderer (out/drawio; the archive
+// modules/diagram/drawio.asar packaged, decision 0166)
 const DIAGRAM_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'diagram')
   : join(APPS_ROOT, 'diagram', 'out')
@@ -955,6 +1088,13 @@ configureHwpRuntime({
   newDocumentDir: (id) => newDocumentFolderFor(id),
   openMarkdownAsDocument: (_id, path, request) =>
     openMarkdownAsHangul(markdownImportDeps, path, request),
+  // the AI's build_document: a built .hwpx as a new, untitled Hangul tab
+  openUntitledCopy: (path, title) => {
+    if (!tabManager) return null
+    const tabId = tabManager.openHwpTab(path, { untitledCopy: { title } })
+    return tabManager.webContentsForTab(tabId)?.id ?? null
+  },
+  nameUntitledTab: (id, title) => tabManager?.setTabTitleFor(id, title),
   noteAiRunStop: (stop) => {
     const entry = runStopEntry('hwp', stop)
     if (entry) appendCrashLog(crashLogPath(), entry)
@@ -974,7 +1114,7 @@ configureDiagramRuntime({
   preloadPath: join(DIAGRAM_OUT, 'preload', 'index.js'),
   rendererUrl: process.env.DIAGRAM_RENDERER_URL,
   rendererFile: join(DIAGRAM_OUT, 'renderer', 'index.html'),
-  drawioDir: join(DIAGRAM_OUT, 'drawio'),
+  drawioDir: drawioBundleDir(DIAGRAM_OUT),
   bridgeFile: join(DIAGRAM_OUT, 'bridge', 'bridge.js'),
   packaged: app.isPackaged,
   newDocumentDir: (id) => newDocumentFolderFor(id),
@@ -1262,8 +1402,8 @@ const tMain = createI18n({
     menuSplitRight: '向右拆分',
     menuSplitDown: '向下拆分',
     menuUnsplit: '取消拆分',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: '未命名表格',
     untitledDoc: '未命名文档',
     untitledDeck: '未命名演示文稿',
@@ -1274,14 +1414,14 @@ const tMain = createI18n({
     untitledWhiteboard: '未命名白板',
     untitledHwp: '未命名 HWP',
     untitledPdf: '未命名 PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: '思维导图',
     menuNewDiagram: '图表',
     menuNewWhiteboard: '白板',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: '导入 PDF…',
     menuExportPdf: '导出为 PDF…',
     menuExportImages: '导出为图片…',
@@ -1300,6 +1440,7 @@ const tMain = createI18n({
     menuOpen: '打开…',
     menuSave: '保存',
     menuSaveAs: '另存为…',
+    menuSaveSubmission: '另存为提交版…',
     menuClose: '关闭',
     menuEdit: '编辑',
     menuView: '视图',
@@ -1317,7 +1458,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 演示文稿',
     filterMarkdown: '文本文件 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文档',
-    filterMindmap: '思维导图 (XMind, FreeMind, Freeplane)',
+    filterMindmap: '思维导图 (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP 文档 (HWP, HWPX)',
     filterEpub: '电子书 (EPUB)',
     filterDiagram: '图表 (draw.io, VSDX)',
@@ -1431,8 +1572,8 @@ const tMain = createI18n({
     menuSplitRight: 'Split Right',
     menuSplitDown: 'Split Down',
     menuUnsplit: 'Unsplit',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Untitled Spreadsheet',
     untitledDoc: 'Untitled Document',
     untitledDeck: 'Untitled Presentation',
@@ -1443,14 +1584,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Untitled Whiteboard',
     untitledHwp: 'Untitled HWP',
     untitledPdf: 'Untitled PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mind Map',
     menuNewDiagram: 'Diagram',
     menuNewWhiteboard: 'Whiteboard',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Import PDF…',
     menuExportPdf: 'Export as PDF…',
     menuExportImages: 'Export as Images…',
@@ -1469,6 +1610,7 @@ const tMain = createI18n({
     menuOpen: 'Open…',
     menuSave: 'Save',
     menuSaveAs: 'Save As…',
+    menuSaveSubmission: 'Save as Submission Copy…',
     menuClose: 'Close',
     menuEdit: 'Edit',
     menuWindow: 'Window',
@@ -1482,7 +1624,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint Presentations',
     filterMarkdown: 'Text Files (Markdown, TXT, JSON)',
     filterHtml: 'HTML Documents',
-    filterMindmap: 'Mind Maps (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mind Maps (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP Documents (HWP, HWPX)',
     filterEpub: 'E-books (EPUB)',
     filterDiagram: 'Diagrams (draw.io, VSDX)',
@@ -1600,8 +1742,8 @@ const tMain = createI18n({
     menuSplitRight: 'Chia sang phải',
     menuSplitDown: 'Chia xuống dưới',
     menuUnsplit: 'Hủy chia',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Bảng tính chưa có tiêu đề',
     untitledDoc: 'Tài liệu chưa có tiêu đề',
     untitledDeck: 'Bản trình bày chưa có tiêu đề',
@@ -1612,14 +1754,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Bảng trắng chưa đặt tên',
     untitledHwp: 'HWP chưa có tiêu đề',
     untitledPdf: 'PDF chưa có tiêu đề',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Sơ đồ tư duy',
     menuNewDiagram: 'Sơ đồ',
     menuNewWhiteboard: 'Bảng trắng',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Nhập PDF…',
     menuExportPdf: 'Xuất dưới dạng PDF…',
     menuExportImages: 'Xuất dưới dạng hình ảnh…',
@@ -1638,6 +1780,7 @@ const tMain = createI18n({
     menuOpen: 'Mở…',
     menuSave: 'Lưu',
     menuSaveAs: 'Lưu dưới dạng…',
+    menuSaveSubmission: 'Lưu bản nộp…',
     menuClose: 'Đóng',
     menuEdit: 'Chỉnh sửa',
     menuView: 'Hiển thị',
@@ -1655,7 +1798,7 @@ const tMain = createI18n({
     filterPpt: 'Bản trình bày PowerPoint',
     filterMarkdown: 'Tệp văn bản (Markdown, TXT, JSON)',
     filterHtml: 'Tài liệu HTML',
-    filterMindmap: 'Sơ đồ tư duy (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Sơ đồ tư duy (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Tài liệu HWP (HWP, HWPX)',
     filterEpub: 'Sách điện tử (EPUB)',
     filterDiagram: 'Sơ đồ (draw.io, VSDX)',
@@ -1778,8 +1921,8 @@ const tMain = createI18n({
     menuSplitRight: 'Sağa böl',
     menuSplitDown: 'Aşağıya böl',
     menuUnsplit: 'Bölmeyi kaldır',
-    menuNewDoc: 'AI Belgeler',
-    menuNewSheet: 'AI E-Tablolar',
+    menuNewDoc: 'Belgeler',
+    menuNewSheet: 'E-Tablolar',
     untitledSheet: 'Başlıksız E-Tablo',
     untitledDoc: 'Başlıksız Belge',
     untitledDeck: 'Başlıksız Sunum',
@@ -1790,14 +1933,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Adsız Beyaz Tahta',
     untitledHwp: 'Başlıksız HWP',
     untitledPdf: 'Başlıksız PDF',
-    menuNewSlide: 'AI Sunumlar',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Sunumlar',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Zihin Haritası',
     menuNewDiagram: 'Diyagram',
     menuNewWhiteboard: 'Beyaz Tahta',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'PDF İçe Aktar…',
     menuExportPdf: 'PDF olarak dışa aktar…',
     menuExportImages: 'Görüntü olarak dışa aktar…',
@@ -1816,6 +1959,7 @@ const tMain = createI18n({
     menuOpen: 'Aç…',
     menuSave: 'Kaydet',
     menuSaveAs: 'Farklı kaydet…',
+    menuSaveSubmission: 'Teslim kopyası olarak kaydet…',
     menuClose: 'Kapat',
     menuEdit: 'Düzen',
     menuWindow: 'Pencere',
@@ -1947,8 +2091,8 @@ const tMain = createI18n({
     menuSplitRight: '右に分割',
     menuSplitDown: '下に分割',
     menuUnsplit: '分割を解除',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: '無題のスプレッドシート',
     untitledDoc: '無題のドキュメント',
     untitledDeck: '無題のプレゼンテーション',
@@ -1959,14 +2103,14 @@ const tMain = createI18n({
     untitledWhiteboard: '無題のホワイトボード',
     untitledHwp: '無題の HWP',
     untitledPdf: '無題の PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'マインドマップ',
     menuNewDiagram: 'ダイアグラム',
     menuNewWhiteboard: 'ホワイトボード',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'PDF を取り込む…',
     menuExportPdf: 'PDF として書き出す…',
     menuExportImages: '画像としてエクスポート…',
@@ -1985,6 +2129,7 @@ const tMain = createI18n({
     menuOpen: '開く…',
     menuSave: '保存',
     menuSaveAs: '名前を付けて保存…',
+    menuSaveSubmission: '提出用コピーとして保存…',
     menuClose: '閉じる',
     menuEdit: '編集',
     menuView: '表示',
@@ -2002,7 +2147,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint プレゼンテーション',
     filterMarkdown: 'テキストファイル (Markdown, TXT, JSON)',
     filterHtml: 'HTML ドキュメント',
-    filterMindmap: 'マインドマップ (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'マインドマップ (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP ドキュメント (HWP, HWPX)',
     filterEpub: '電子書籍 (EPUB)',
     filterDiagram: 'ダイアグラム (draw.io, VSDX)',
@@ -2122,8 +2267,8 @@ const tMain = createI18n({
     menuSplitRight: '오른쪽에 나누기',
     menuSplitDown: '아래에 나누기',
     menuUnsplit: '나누기 풀기',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: '제목 없는 스프레드시트',
     untitledDoc: '제목 없는 문서',
     untitledDeck: '제목 없는 프레젠테이션',
@@ -2134,14 +2279,14 @@ const tMain = createI18n({
     untitledWhiteboard: '제목 없는 화이트보드',
     untitledHwp: '제목 없는 한글 문서',
     untitledPdf: '제목 없는 PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: '마인드맵',
     menuNewDiagram: '다이어그램',
     menuNewWhiteboard: '화이트보드',
-    menuNewHwp: 'AI 한글',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: '한글',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'PDF 가져오기…',
     menuExportPdf: 'PDF로 내보내기…',
     menuExportImages: '이미지로 내보내기…',
@@ -2160,6 +2305,7 @@ const tMain = createI18n({
     menuOpen: '열기…',
     menuSave: '저장',
     menuSaveAs: '다른 이름으로 저장…',
+    menuSaveSubmission: '제출본으로 저장…',
     menuClose: '닫기',
     menuEdit: '편집',
     menuView: '보기',
@@ -2177,7 +2323,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 프레젠테이션',
     filterMarkdown: '텍스트 파일 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 문서',
-    filterMindmap: '마인드맵 (XMind, FreeMind, Freeplane)',
+    filterMindmap: '마인드맵 (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: '한글 문서 (HWP, HWPX)',
     filterEpub: '전자책 (EPUB)',
     filterDiagram: '다이어그램 (draw.io, VSDX)',
@@ -2295,8 +2441,8 @@ const tMain = createI18n({
     menuSplitRight: 'Diviser à droite',
     menuSplitDown: 'Diviser en bas',
     menuUnsplit: 'Annuler la division',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Feuille de calcul sans titre',
     untitledDoc: 'Document sans titre',
     untitledDeck: 'Présentation sans titre',
@@ -2307,14 +2453,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Tableau blanc sans titre',
     untitledHwp: 'HWP sans titre',
     untitledPdf: 'PDF sans titre',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Carte mentale',
     menuNewDiagram: 'Diagramme',
     menuNewWhiteboard: 'Tableau blanc',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Importer un PDF…',
     menuExportPdf: 'Exporter en PDF…',
     menuExportImages: 'Exporter en images…',
@@ -2333,6 +2479,7 @@ const tMain = createI18n({
     menuOpen: 'Ouvrir…',
     menuSave: 'Enregistrer',
     menuSaveAs: 'Enregistrer sous…',
+    menuSaveSubmission: 'Enregistrer comme copie de soumission…',
     menuClose: 'Fermer',
     menuEdit: 'Édition',
     menuView: 'Affichage',
@@ -2350,7 +2497,7 @@ const tMain = createI18n({
     filterPpt: 'Présentations PowerPoint',
     filterMarkdown: 'Fichiers texte (Markdown, TXT, JSON)',
     filterHtml: 'Documents HTML',
-    filterMindmap: 'Cartes mentales (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Cartes mentales (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Documents HWP (HWP, HWPX)',
     filterEpub: 'Livres numériques (EPUB)',
     filterDiagram: 'Diagrammes (draw.io, VSDX)',
@@ -2471,8 +2618,8 @@ const tMain = createI18n({
     menuSplitRight: 'Rechts teilen',
     menuSplitDown: 'Unten teilen',
     menuUnsplit: 'Teilung aufheben',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Unbenannte Tabelle',
     untitledDoc: 'Unbenanntes Dokument',
     untitledDeck: 'Unbenannte Präsentation',
@@ -2483,14 +2630,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Unbenanntes Whiteboard',
     untitledHwp: 'Unbenanntes HWP',
     untitledPdf: 'Unbenanntes PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mindmap',
     menuNewDiagram: 'Diagramm',
     menuNewWhiteboard: 'Whiteboard',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'PDF importieren…',
     menuExportPdf: 'Als PDF exportieren…',
     menuExportImages: 'Als Bilder exportieren…',
@@ -2509,6 +2656,7 @@ const tMain = createI18n({
     menuOpen: 'Öffnen…',
     menuSave: 'Speichern',
     menuSaveAs: 'Speichern unter…',
+    menuSaveSubmission: 'Als Einreichungskopie speichern…',
     menuClose: 'Schließen',
     menuEdit: 'Bearbeiten',
     menuView: 'Ansicht',
@@ -2526,7 +2674,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-Präsentationen',
     filterMarkdown: 'Textdateien (Markdown, TXT, JSON)',
     filterHtml: 'HTML-Dokumente',
-    filterMindmap: 'Mindmaps (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mindmaps (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP-Dokumente (HWP, HWPX)',
     filterEpub: 'E-Books (EPUB)',
     filterDiagram: 'Diagramme (draw.io, VSDX)',
@@ -2647,8 +2795,8 @@ const tMain = createI18n({
     menuSplitRight: 'Dividir a la derecha',
     menuSplitDown: 'Dividir abajo',
     menuUnsplit: 'Quitar división',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Hoja de cálculo sin título',
     untitledDoc: 'Documento sin título',
     untitledDeck: 'Presentación sin título',
@@ -2659,14 +2807,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Pizarra sin título',
     untitledHwp: 'HWP sin título',
     untitledPdf: 'PDF sin título',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mapa mental',
     menuNewDiagram: 'Diagrama',
     menuNewWhiteboard: 'Pizarra',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Importar PDF…',
     menuExportPdf: 'Exportar como PDF…',
     menuExportImages: 'Exportar como imágenes…',
@@ -2685,6 +2833,7 @@ const tMain = createI18n({
     menuOpen: 'Abrir…',
     menuSave: 'Guardar',
     menuSaveAs: 'Guardar como…',
+    menuSaveSubmission: 'Guardar como copia de entrega…',
     menuClose: 'Cerrar',
     menuEdit: 'Edición',
     menuView: 'Ver',
@@ -2702,7 +2851,7 @@ const tMain = createI18n({
     filterPpt: 'Presentaciones de PowerPoint',
     filterMarkdown: 'Archivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
-    filterMindmap: 'Mapas mentales (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mapas mentales (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Documentos HWP (HWP, HWPX)',
     filterEpub: 'Libros electrónicos (EPUB)',
     filterDiagram: 'Diagramas (draw.io, VSDX)',
@@ -2822,8 +2971,8 @@ const tMain = createI18n({
     menuSplitRight: 'แบ่งด้านขวา',
     menuSplitDown: 'แบ่งด้านล่าง',
     menuUnsplit: 'ยกเลิกการแบ่ง',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'สเปรดชีตไม่มีชื่อ',
     untitledDoc: 'เอกสารไม่มีชื่อ',
     untitledDeck: 'งานนำเสนอไม่มีชื่อ',
@@ -2834,14 +2983,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'ไวท์บอร์ดไม่มีชื่อ',
     untitledHwp: 'HWP ไม่มีชื่อ',
     untitledPdf: 'PDF ไม่มีชื่อ',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'แผนที่ความคิด',
     menuNewDiagram: 'ไดอะแกรม',
     menuNewWhiteboard: 'ไวท์บอร์ด',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'นำเข้า PDF…',
     menuExportPdf: 'ส่งออกเป็น PDF…',
     menuExportImages: 'ส่งออกเป็นรูปภาพ…',
@@ -2860,6 +3009,7 @@ const tMain = createI18n({
     menuOpen: 'เปิด…',
     menuSave: 'บันทึก',
     menuSaveAs: 'บันทึกเป็น…',
+    menuSaveSubmission: 'บันทึกเป็นสำเนาสำหรับส่ง…',
     menuClose: 'ปิด',
     menuEdit: 'แก้ไข',
     menuView: 'มุมมอง',
@@ -2877,7 +3027,7 @@ const tMain = createI18n({
     filterPpt: 'งานนำเสนอ PowerPoint',
     filterMarkdown: 'ไฟล์ข้อความ (Markdown, TXT, JSON)',
     filterHtml: 'เอกสาร HTML',
-    filterMindmap: 'แผนที่ความคิด (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'แผนที่ความคิด (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'เอกสาร HWP (HWP, HWPX)',
     filterEpub: 'หนังสืออิเล็กทรอนิกส์ (EPUB)',
     filterDiagram: 'ไดอะแกรม (draw.io, VSDX)',
@@ -2993,8 +3143,8 @@ const tMain = createI18n({
     menuSplitRight: 'Pisahkan ke Kanan',
     menuSplitDown: 'Pisahkan ke Bawah',
     menuUnsplit: 'Batalkan Pemisahan',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Spreadsheet tanpa judul',
     untitledDoc: 'Dokumen tanpa judul',
     untitledDeck: 'Presentasi tanpa judul',
@@ -3005,14 +3155,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Papan Tulis Tanpa Judul',
     untitledHwp: 'HWP tanpa judul',
     untitledPdf: 'PDF tanpa judul',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Peta pikiran',
     menuNewDiagram: 'Diagram',
     menuNewWhiteboard: 'Papan Tulis',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Impor PDF…',
     menuExportPdf: 'Ekspor sebagai PDF…',
     menuExportImages: 'Ekspor sebagai gambar…',
@@ -3031,6 +3181,7 @@ const tMain = createI18n({
     menuOpen: 'Buka…',
     menuSave: 'Simpan',
     menuSaveAs: 'Simpan Sebagai…',
+    menuSaveSubmission: 'Simpan sebagai Salinan Penyerahan…',
     menuClose: 'Tutup',
     menuEdit: 'Edit',
     menuView: 'Tampilan',
@@ -3048,7 +3199,7 @@ const tMain = createI18n({
     filterPpt: 'Presentasi PowerPoint',
     filterMarkdown: 'File teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
-    filterMindmap: 'Peta pikiran (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Peta pikiran (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Dokumen HWP (HWP, HWPX)',
     filterEpub: 'Buku elektronik (EPUB)',
     filterDiagram: 'Diagram (draw.io, VSDX)',
@@ -3168,8 +3319,8 @@ const tMain = createI18n({
     menuSplitRight: 'Разделить вправо',
     menuSplitDown: 'Разделить вниз',
     menuUnsplit: 'Отменить разделение',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Таблица без названия',
     untitledDoc: 'Документ без названия',
     untitledDeck: 'Презентация без названия',
@@ -3180,14 +3331,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Доска без названия',
     untitledHwp: 'HWP без названия',
     untitledPdf: 'PDF без названия',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Интеллект-карта',
     menuNewDiagram: 'Диаграмма',
     menuNewWhiteboard: 'Доска',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Импортировать PDF…',
     menuExportPdf: 'Экспортировать в PDF…',
     menuExportImages: 'Экспорт в изображения…',
@@ -3206,6 +3357,7 @@ const tMain = createI18n({
     menuOpen: 'Открыть…',
     menuSave: 'Сохранить',
     menuSaveAs: 'Сохранить как…',
+    menuSaveSubmission: 'Сохранить копию для подачи…',
     menuClose: 'Закрыть',
     menuEdit: 'Правка',
     menuView: 'Вид',
@@ -3223,7 +3375,7 @@ const tMain = createI18n({
     filterPpt: 'Презентации PowerPoint',
     filterMarkdown: 'Текстовые файлы (Markdown, TXT, JSON)',
     filterHtml: 'Документы HTML',
-    filterMindmap: 'Интеллект-карты (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Интеллект-карты (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Документы HWP (HWP, HWPX)',
     filterEpub: 'Электронные книги (EPUB)',
     filterDiagram: 'Диаграммы (draw.io, VSDX)',
@@ -3342,8 +3494,8 @@ const tMain = createI18n({
     menuSplitRight: 'تقسيم إلى اليمين',
     menuSplitDown: 'تقسيم إلى الأسفل',
     menuUnsplit: 'إلغاء التقسيم',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'جدول بيانات بلا عنوان',
     untitledDoc: 'مستند بدون عنوان',
     untitledDeck: 'عرض تقديمي بدون عنوان',
@@ -3354,14 +3506,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'لوح أبيض بدون عنوان',
     untitledHwp: 'HWP بدون عنوان',
     untitledPdf: 'PDF بدون عنوان',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'خريطة ذهنية',
     menuNewDiagram: 'مخطط',
     menuNewWhiteboard: 'لوح أبيض',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'استيراد PDF…',
     menuExportPdf: 'تصدير بتنسيق PDF…',
     menuExportImages: 'تصدير كصور…',
@@ -3380,6 +3532,7 @@ const tMain = createI18n({
     menuOpen: 'فتح…',
     menuSave: 'حفظ',
     menuSaveAs: 'حفظ باسم…',
+    menuSaveSubmission: 'حفظ كنسخة للتقديم…',
     menuClose: 'إغلاق',
     menuEdit: 'تحرير',
     menuView: 'عرض',
@@ -3397,7 +3550,7 @@ const tMain = createI18n({
     filterPpt: 'عروض PowerPoint التقديمية',
     filterMarkdown: 'ملفات نصية (Markdown, TXT, JSON)',
     filterHtml: 'مستندات HTML',
-    filterMindmap: 'خرائط ذهنية (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'خرائط ذهنية (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'مستندات HWP (HWP, HWPX)',
     filterEpub: 'كتب إلكترونية (EPUB)',
     filterDiagram: 'مخططات (draw.io, VSDX)',
@@ -3513,8 +3666,8 @@ const tMain = createI18n({
     menuSplitRight: 'Dividir à direita',
     menuSplitDown: 'Dividir abaixo',
     menuUnsplit: 'Remover divisão',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Planilha sem título',
     untitledDoc: 'Documento sem título',
     untitledDeck: 'Apresentação sem título',
@@ -3525,14 +3678,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Quadro branco sem título',
     untitledHwp: 'HWP sem título',
     untitledPdf: 'PDF sem título',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mapa mental',
     menuNewDiagram: 'Diagrama',
     menuNewWhiteboard: 'Quadro branco',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Importar PDF…',
     menuExportPdf: 'Exportar como PDF…',
     menuExportImages: 'Exportar como imagens…',
@@ -3551,6 +3704,7 @@ const tMain = createI18n({
     menuOpen: 'Abrir…',
     menuSave: 'Salvar',
     menuSaveAs: 'Salvar Como…',
+    menuSaveSubmission: 'Salvar como cópia de entrega…',
     menuClose: 'Fechar',
     menuEdit: 'Editar',
     menuView: 'Visualização',
@@ -3568,7 +3722,7 @@ const tMain = createI18n({
     filterPpt: 'Apresentações do PowerPoint',
     filterMarkdown: 'Arquivos de texto (Markdown, TXT, JSON)',
     filterHtml: 'Documentos HTML',
-    filterMindmap: 'Mapas mentais (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mapas mentais (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Documentos HWP (HWP, HWPX)',
     filterEpub: 'Livros digitais (EPUB)',
     filterDiagram: 'Diagramas (draw.io, VSDX)',
@@ -3688,8 +3842,8 @@ const tMain = createI18n({
     menuSplitRight: 'Dividi a destra',
     menuSplitDown: 'Dividi in basso',
     menuUnsplit: 'Rimuovi divisione',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Foglio di calcolo senza titolo',
     untitledDoc: 'Documento senza titolo',
     untitledDeck: 'Presentazione senza titolo',
@@ -3700,14 +3854,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Lavagna senza titolo',
     untitledHwp: 'HWP senza titolo',
     untitledPdf: 'PDF senza titolo',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mappa mentale',
     menuNewDiagram: 'Diagramma',
     menuNewWhiteboard: 'Lavagna',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Importa PDF…',
     menuExportPdf: 'Esporta come PDF…',
     menuExportImages: 'Esporta come immagini…',
@@ -3726,6 +3880,7 @@ const tMain = createI18n({
     menuOpen: 'Apri…',
     menuSave: 'Salva',
     menuSaveAs: 'Salva con nome…',
+    menuSaveSubmission: 'Salva come copia di consegna…',
     menuClose: 'Chiudi',
     menuEdit: 'Modifica',
     menuView: 'Vista',
@@ -3743,7 +3898,7 @@ const tMain = createI18n({
     filterPpt: 'Presentazioni PowerPoint',
     filterMarkdown: 'File di testo (Markdown, TXT, JSON)',
     filterHtml: 'Documenti HTML',
-    filterMindmap: 'Mappe mentali (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mappe mentali (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Documenti HWP (HWP, HWPX)',
     filterEpub: 'Libri digitali (EPUB)',
     filterDiagram: 'Diagrammi (draw.io, VSDX)',
@@ -3863,8 +4018,8 @@ const tMain = createI18n({
     menuSplitRight: 'Podziel w prawo',
     menuSplitDown: 'Podziel w dół',
     menuUnsplit: 'Usuń podział',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Arkusz bez tytułu',
     untitledDoc: 'Dokument bez tytułu',
     untitledDeck: 'Prezentacja bez tytułu',
@@ -3875,14 +4030,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Tablica bez tytułu',
     untitledHwp: 'HWP bez tytułu',
     untitledPdf: 'PDF bez tytułu',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mapa myśli',
     menuNewDiagram: 'Diagram',
     menuNewWhiteboard: 'Tablica',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Importuj PDF…',
     menuExportPdf: 'Eksportuj jako PDF…',
     menuExportImages: 'Eksportuj jako obrazy…',
@@ -3901,6 +4056,7 @@ const tMain = createI18n({
     menuOpen: 'Otwórz…',
     menuSave: 'Zapisz',
     menuSaveAs: 'Zapisz jako…',
+    menuSaveSubmission: 'Zapisz jako kopię do złożenia…',
     menuClose: 'Zamknij',
     menuEdit: 'Edycja',
     menuView: 'Widok',
@@ -3918,7 +4074,7 @@ const tMain = createI18n({
     filterPpt: 'Prezentacje programu PowerPoint',
     filterMarkdown: 'Pliki tekstowe (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
-    filterMindmap: 'Mapy myśli (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mapy myśli (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Dokumenty HWP (HWP, HWPX)',
     filterEpub: 'E-booki (EPUB)',
     filterDiagram: 'Diagramy (draw.io, VSDX)',
@@ -4037,8 +4193,8 @@ const tMain = createI18n({
     menuSplitRight: 'Rozdělit vpravo',
     menuSplitDown: 'Rozdělit dole',
     menuUnsplit: 'Zrušit rozdělení',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Sešit bez názvu',
     untitledDoc: 'Dokument bez názvu',
     untitledDeck: 'Prezentace bez názvu',
@@ -4049,14 +4205,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Tabule bez názvu',
     untitledHwp: 'HWP bez názvu',
     untitledPdf: 'PDF bez názvu',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Myšlenková mapa',
     menuNewDiagram: 'Diagram',
     menuNewWhiteboard: 'Tabule',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Importovat PDF…',
     menuExportPdf: 'Exportovat jako PDF…',
     menuExportImages: 'Exportovat jako obrázky…',
@@ -4075,6 +4231,7 @@ const tMain = createI18n({
     menuOpen: 'Otevřít…',
     menuSave: 'Uložit',
     menuSaveAs: 'Uložit jako…',
+    menuSaveSubmission: 'Uložit jako kopii k odevzdání…',
     menuClose: 'Zavřít',
     menuEdit: 'Úpravy',
     menuView: 'Zobrazení',
@@ -4092,7 +4249,7 @@ const tMain = createI18n({
     filterPpt: 'Prezentace PowerPoint',
     filterMarkdown: 'Textové soubory (Markdown, TXT, JSON)',
     filterHtml: 'Dokumenty HTML',
-    filterMindmap: 'Myšlenkové mapy (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Myšlenkové mapy (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Dokumenty HWP (HWP, HWPX)',
     filterEpub: 'E-knihy (EPUB)',
     filterDiagram: 'Diagramy (draw.io, VSDX)',
@@ -4210,8 +4367,8 @@ const tMain = createI18n({
     menuSplitRight: 'Splitsen naar rechts',
     menuSplitDown: 'Splitsen naar beneden',
     menuUnsplit: 'Splitsing opheffen',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Naamloze spreadsheet',
     untitledDoc: 'Naamloos document',
     untitledDeck: 'Naamloze presentatie',
@@ -4222,14 +4379,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Naamloos whiteboard',
     untitledHwp: 'Naamloos HWP',
     untitledPdf: 'Naamloze PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Mindmap',
     menuNewDiagram: 'Diagram',
     menuNewWhiteboard: 'Whiteboard',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'PDF importeren…',
     menuExportPdf: 'Exporteren als PDF…',
     menuExportImages: 'Exporteren als afbeeldingen…',
@@ -4248,6 +4405,7 @@ const tMain = createI18n({
     menuOpen: 'Openen…',
     menuSave: 'Opslaan',
     menuSaveAs: 'Opslaan als…',
+    menuSaveSubmission: 'Opslaan als inleverkopie…',
     menuClose: 'Sluiten',
     menuEdit: 'Bewerken',
     menuView: 'Weergave',
@@ -4265,7 +4423,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint-presentaties',
     filterMarkdown: 'Tekstbestanden (Markdown, TXT, JSON)',
     filterHtml: 'HTML-documenten',
-    filterMindmap: 'Mindmaps (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Mindmaps (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP-documenten (HWP, HWPX)',
     filterEpub: 'E-boeken (EPUB)',
     filterDiagram: 'Diagrammen (draw.io, VSDX)',
@@ -4386,8 +4544,8 @@ const tMain = createI18n({
     menuSplitRight: 'Bahagi ke Kanan',
     menuSplitDown: 'Bahagi ke Bawah',
     menuUnsplit: 'Buang Pembahagian',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'Hamparan tanpa tajuk',
     untitledDoc: 'Dokumen tanpa tajuk',
     untitledDeck: 'Persembahan tanpa tajuk',
@@ -4398,14 +4556,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'Papan Putih Tanpa Tajuk',
     untitledHwp: 'HWP tanpa tajuk',
     untitledPdf: 'PDF tanpa tajuk',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'Peta minda',
     menuNewDiagram: 'Rajah',
     menuNewWhiteboard: 'Papan Putih',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'Import PDF…',
     menuExportPdf: 'Eksport sebagai PDF…',
     menuExportImages: 'Eksport sebagai imej…',
@@ -4424,6 +4582,7 @@ const tMain = createI18n({
     menuOpen: 'Buka…',
     menuSave: 'Simpan',
     menuSaveAs: 'Simpan Sebagai…',
+    menuSaveSubmission: 'Simpan sebagai Salinan Serahan…',
     menuClose: 'Tutup',
     menuEdit: 'Edit',
     menuView: 'Paparan',
@@ -4441,7 +4600,7 @@ const tMain = createI18n({
     filterPpt: 'Persembahan PowerPoint',
     filterMarkdown: 'Fail teks (Markdown, TXT, JSON)',
     filterHtml: 'Dokumen HTML',
-    filterMindmap: 'Peta minda (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'Peta minda (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'Dokumen HWP (HWP, HWPX)',
     filterEpub: 'Buku elektronik (EPUB)',
     filterDiagram: 'Rajah (draw.io, VSDX)',
@@ -4559,8 +4718,8 @@ const tMain = createI18n({
     menuSplitRight: 'פצל לימין',
     menuSplitDown: 'פצל למטה',
     menuUnsplit: 'בטל פיצול',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'גיליון אלקטרוני ללא שם',
     untitledDoc: 'מסמך ללא שם',
     untitledDeck: 'מצגת ללא שם',
@@ -4571,14 +4730,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'לוח לבן ללא כותרת',
     untitledHwp: 'HWP ללא שם',
     untitledPdf: 'PDF ללא שם',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'מפת חשיבה',
     menuNewDiagram: 'תרשים',
     menuNewWhiteboard: 'לוח לבן',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'ייבוא PDF…',
     menuExportPdf: 'ייצוא כ-PDF…',
     menuExportImages: 'ייצוא כתמונות…',
@@ -4597,6 +4756,7 @@ const tMain = createI18n({
     menuOpen: 'פתיחה…',
     menuSave: 'שמירה',
     menuSaveAs: 'שמירה בשם…',
+    menuSaveSubmission: 'שמירה כעותק להגשה…',
     menuClose: 'סגירה',
     menuEdit: 'עריכה',
     menuView: 'תצוגה',
@@ -4614,7 +4774,7 @@ const tMain = createI18n({
     filterPpt: 'מצגות PowerPoint',
     filterMarkdown: 'קובצי טקסט (Markdown, TXT, JSON)',
     filterHtml: 'מסמכי HTML',
-    filterMindmap: 'מפות חשיבה (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'מפות חשיבה (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'מסמכי HWP (HWP, HWPX)',
     filterEpub: 'ספרים אלקטרוניים (EPUB)',
     filterDiagram: 'תרשימים (draw.io, VSDX)',
@@ -4731,8 +4891,8 @@ const tMain = createI18n({
     menuSplitRight: 'दाईं ओर विभाजित करें',
     menuSplitDown: 'नीचे विभाजित करें',
     menuUnsplit: 'विभाजन हटाएँ',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: 'शीर्षकहीन स्प्रेडशीट',
     untitledDoc: 'बिना शीर्षक दस्तावेज़',
     untitledDeck: 'बिना शीर्षक प्रस्तुति',
@@ -4743,14 +4903,14 @@ const tMain = createI18n({
     untitledWhiteboard: 'शीर्षकहीन व्हाइटबोर्ड',
     untitledHwp: 'अनाम HWP',
     untitledPdf: 'अनाम PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: 'माइंड मैप',
     menuNewDiagram: 'आरेख',
     menuNewWhiteboard: 'व्हाइटबोर्ड',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: 'PDF आयात करें…',
     menuExportPdf: 'PDF के रूप में निर्यात…',
     menuExportImages: 'छवियों के रूप में निर्यात…',
@@ -4769,6 +4929,7 @@ const tMain = createI18n({
     menuOpen: 'खोलें…',
     menuSave: 'सहेजें',
     menuSaveAs: 'इस रूप में सहेजें…',
+    menuSaveSubmission: 'जमा करने की प्रति के रूप में सहेजें…',
     menuClose: 'बंद करें',
     menuEdit: 'संपादन',
     menuView: 'व्यू',
@@ -4786,7 +4947,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint प्रस्तुतियाँ',
     filterMarkdown: 'पाठ फ़ाइलें (Markdown, TXT, JSON)',
     filterHtml: 'HTML दस्तावेज़',
-    filterMindmap: 'माइंड मैप (XMind, FreeMind, Freeplane)',
+    filterMindmap: 'माइंड मैप (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP दस्तावेज़ (HWP, HWPX)',
     filterEpub: 'ई-बुक (EPUB)',
     filterDiagram: 'आरेख (draw.io, VSDX)',
@@ -4905,8 +5066,8 @@ const tMain = createI18n({
     menuSplitRight: '向右分割',
     menuSplitDown: '向下分割',
     menuUnsplit: '取消分割',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Docs',
+    menuNewSheet: 'Sheets',
     untitledSheet: '未命名試算表',
     untitledDoc: '未命名文件',
     untitledDeck: '未命名簡報',
@@ -4917,14 +5078,14 @@ const tMain = createI18n({
     untitledWhiteboard: '未命名白板',
     untitledHwp: '未命名 HWP',
     untitledPdf: '未命名 PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewHtml: 'AI HTML',
+    menuNewSlide: 'Slides',
+    menuNewMarkdown: 'Markdown',
+    menuNewHtml: 'HTML',
     menuNewMindmap: '心智圖',
     menuNewDiagram: '圖表',
     menuNewWhiteboard: '白板',
-    menuNewHwp: 'AI HWP',
-    menuNewPdf: 'AI PDF',
+    menuNewHwp: 'HWP',
+    menuNewPdf: 'PDF',
     menuImportPdf: '匯入 PDF…',
     menuExportPdf: '匯出為 PDF…',
     menuExportImages: '匯出為圖片…',
@@ -4943,6 +5104,7 @@ const tMain = createI18n({
     menuOpen: '開啟…',
     menuSave: '儲存',
     menuSaveAs: '另存新檔…',
+    menuSaveSubmission: '另存為提交版…',
     menuClose: '關閉',
     menuEdit: '編輯',
     menuView: '檢視',
@@ -4960,7 +5122,7 @@ const tMain = createI18n({
     filterPpt: 'PowerPoint 簡報',
     filterMarkdown: '文字檔 (Markdown, TXT, JSON)',
     filterHtml: 'HTML 文件',
-    filterMindmap: '心智圖 (XMind, FreeMind, Freeplane)',
+    filterMindmap: '心智圖 (XMind, FreeMind, Freeplane, ThinkWise)',
     filterHwp: 'HWP 文件 (HWP, HWPX)',
     filterEpub: '電子書 (EPUB)',
     filterDiagram: '圖表 (draw.io, VSDX)',
@@ -5077,6 +5239,29 @@ function folderRootPaths(): string[] {
 
 function insideAnyRoot(path: string): boolean {
   return folderRootPaths().some((root) => isInsideRoot(root, path))
+}
+
+/** Whether the home UI can legitimately be showing this path: the folder
+ *  tree's roots (save folder + added roots) plus the exact recent and starred
+ *  files, which may live anywhere. The reveal channel opens Finder at the
+ *  path a renderer names, so it stays limited to that set. */
+function isRevealablePath(path: string): boolean {
+  if (insideAnyRoot(path)) return true
+  if (projectFolderRoots(APP_SETTINGS_PATH()).some((root) => isInsideRoot(root, path))) return true
+  const key = resolve(path)
+  return [...readRecentFiles(), ...readStarredFiles()].some((p) => resolve(p) === key)
+}
+
+/** Wiki links resolve beside the document that holds them, and a wiki note
+ *  commonly opens a sibling — or a note in a subfolder ([[sub/Note]]) — the
+ *  user never opened alone. A directory the user has a document open in,
+ *  including its subdirectories, therefore counts as revealed for the open
+ *  channel: still the user's own active workspace, not the disk. A document
+ *  in a detached window counts the same. */
+function isBesideOpenDocument(path: string): boolean {
+  const resolved = resolve(path)
+  const openPaths = [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()]
+  return openPaths.some((open) => isBesideDocument(open, resolved))
 }
 
 function isAnyRoot(path: string): boolean {
@@ -5267,7 +5452,7 @@ const SEARCH_EXT_FAMILY: Record<string, readonly string[]> = {
   md: ['md', 'markdown', 'txt', 'json'],
   html: ['html', 'htm'],
   hwp: ['hwp', 'hwpx'],
-  xmind: ['xmind', 'mm'],
+  xmind: ['xmind', 'mm', 'twd'],
   drawio: ['drawio', 'dio', 'drawio.svg', 'drawio.png', 'vsdx'],
   whiteboard: ['whiteboard', 'excalidraw', 'excalidraw.png', 'excalidraw.svg'],
 }
@@ -5425,6 +5610,7 @@ function applyMenuFor(kind: TabKind): void {
   }
   withHelpItems()
   withViewMenu()
+  withFilePanelMenuItem(kind)
 }
 
 /**
@@ -5432,23 +5618,32 @@ function applyMenuFor(kind: TabKind): void {
  * tab. CmdOrCtrl+Alt (not Shift): Shift+= is Sheets insert-cells and Docs
  * superscript, and the View menu now exists on editor tabs too, where those
  * accelerators are taken.
+ *
+ * On macOS it is Cmd+Ctrl instead: Sheets binds Cmd+Opt+- / Cmd+Opt+0 to the
+ * Excel-for-Mac border chords and the sheet swallows Cmd+Opt+= as well, so the
+ * Option chords never reached this menu on the one tab the scale applies to.
  */
+const UI_ZOOM_ACCEL =
+  process.platform === 'darwin'
+    ? { in: 'Cmd+Ctrl+=', out: 'Cmd+Ctrl+-', reset: 'Cmd+Ctrl+0' }
+    : { in: 'CmdOrCtrl+Alt+=', out: 'CmdOrCtrl+Alt+-', reset: 'CmdOrCtrl+Alt+0' }
+
 function uiScaleMenuItems(): MenuItemConstructorOptions[] {
   return [
     {
       label: tm('menuUiZoomIn'),
-      accelerator: 'CmdOrCtrl+Alt+=',
+      accelerator: UI_ZOOM_ACCEL.in,
       click: () => changeUiScale(APP_SETTINGS_PATH(), 1),
     },
     {
       label: tm('menuUiZoomOut'),
-      accelerator: 'CmdOrCtrl+Alt+-',
+      accelerator: UI_ZOOM_ACCEL.out,
       click: () => changeUiScale(APP_SETTINGS_PATH(), -1),
     },
     { type: 'separator' },
     {
       label: tm('menuUiZoomReset'),
-      accelerator: 'CmdOrCtrl+Alt+0',
+      accelerator: UI_ZOOM_ACCEL.reset,
       click: () => changeUiScale(APP_SETTINGS_PATH(), 0),
     },
   ]
@@ -5471,7 +5666,7 @@ function withViewMenu(): void {
   const menu = Menu.getApplicationMenu()
   if (!menu) return
   const hasScale = menu.items.some((item) =>
-    item.submenu?.items.some((i) => i.accelerator === 'CmdOrCtrl+Alt+='),
+    item.submenu?.items.some((i) => i.accelerator === UI_ZOOM_ACCEL.in),
   )
   if (hasScale) return
   const view = menu.items.find((item) => item.label === tm('menuView'))
@@ -5482,12 +5677,18 @@ function withViewMenu(): void {
       .items) {
       view.submenu.append(item)
     }
+    // Items appended to the live application menu stay in the Electron model
+    // but never reach the native macOS bar (Sheets: View showed only the system
+    // "Full Screen"). Setting the menu again rebuilds the bar from the model.
+    Menu.setApplicationMenu(menu)
     return
   }
   const viewItem = Menu.buildFromTemplate([viewMenuTemplate()]).items[0]!
   const helpIdx = menu.items.findIndex((item) => item.role === 'help')
   if (helpIdx === -1) menu.append(viewItem)
   else menu.insert(helpIdx, viewItem)
+  // Same as above: rebuild the native bar from the updated model.
+  Menu.setApplicationMenu(menu)
 }
 
 /// Interface scale (genoffice#1913). Read once at boot, then replaced by the View menu.
@@ -5502,6 +5703,15 @@ let currentUiScale = 1
  * window. Each gets it on `did-finish-load`, because a stylesheet inserted
  * before the document exists is thrown away.
  */
+/** Grants die with the view: a webContents id is never reused, and a closed
+ *  view's ledger entries would otherwise keep paths readable for the whole
+ *  process life (the ledger comment promises this wiring; here it is). */
+function installGrantRelease(): void {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.once('destroyed', () => sharedPathGrants().release(contents.id))
+  })
+}
+
 function installUiScale(): void {
   currentUiScale = readUiScale(APP_SETTINGS_PATH())
   app.on('web-contents-created', (_event, contents) => {
@@ -5513,6 +5723,7 @@ function installUiScale(): void {
   onUiScaleChanged((scale) => {
     currentUiScale = scale
     tabManager?.layout()
+    filePanelScaleChanged()
     refreshTitleBarOverlay()
   })
 }
@@ -5527,11 +5738,153 @@ function installUiScale(): void {
  * well, with preventDefault, keeps one press from closing two tabs; Home falls
  * through to its File > Close, which still closes the window.
  */
+const QUICK_SWITCHER_SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'build', '.cache'])
+
+function collectProjectFilesForQuickSwitcher(
+  roots: readonly string[],
+  query: string,
+  limit = 40,
+): Array<{ path: string; relPath: string; name: string }> {
+  const q = query.trim().toLowerCase()
+  const out: Array<{ path: string; relPath: string; name: string }> = []
+  const walk = (root: string, rootLabel: string, dir: string, depth: number): void => {
+    if (out.length >= limit || depth > 3) return
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (out.length >= limit) return
+      if (entry.name.startsWith('.')) continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (!QUICK_SWITCHER_SKIP_DIRS.has(entry.name)) walk(root, rootLabel, full, depth + 1)
+        continue
+      }
+      if (!entry.isFile()) continue
+      const rel = `${rootLabel}/${relative(root, full).replace(/\\/g, '/')}`
+      if (q && !entry.name.toLowerCase().includes(q) && !rel.toLowerCase().includes(q)) continue
+      out.push({ path: full, relPath: rel, name: entry.name })
+    }
+  }
+  for (const root of roots) {
+    if (out.length >= limit) break
+    walk(root, basename(root), root, 0)
+  }
+  return out
+}
+
+const HOME_KIND_TO_EDITOR: Record<Exclude<HomeKind, 'pdfTools'>, string> = {
+  docx: 'docs',
+  xlsx: 'sheets',
+  pptx: 'slides',
+  md: 'markdown',
+  html: 'html',
+  xmind: 'mindmap',
+  drawio: 'diagram',
+  whiteboard: 'whiteboard',
+  hwp: 'hwp',
+  pdf: 'pdf',
+}
+
+/**
+ * Install keyboard shortcuts for tab switching across every WebContents.
+ */
 function installTabShortcuts(): void {
   app.on('web-contents-created', (_event, contents) => {
+    contents.on('focus', () => {
+      if (tabManager?.tabIdForWebContents(contents.id)) {
+        handleEditorFocusForQuickLook()
+      }
+    })
     contents.on('before-input-event', (event, input) => {
       const manager = tabManager
       if (!manager) return
+      // Ctrl+Shift+E (⇧⌘E): the files panel beside editor tabs. The shell's own
+      // strip and the tab views only; Home has its own sidebar.
+      if (
+        manager.tabIdForWebContents(contents.id) ||
+        (!!shellWindow && !shellWindow.isDestroyed() && shellWindow.webContents.id === contents.id)
+      ) {
+        const action = filePanelKeyAction(
+          contents.id,
+          input,
+          manager.describeWebContents(contents.id)?.kind === 'hwp',
+        )
+        if (action !== 'pass' && manager.list().find((tab) => tab.active)?.kind !== 'home') {
+          event.preventDefault()
+          if (action === 'toggle') toggleFilePanel()
+          return
+        }
+      }
+      // Global Quick Switcher (Ctrl+Shift+P / Cmd+Shift+P), preserving Ctrl+K hyperlink in editors
+      if (
+        input.type === 'keyDown' &&
+        input.shift &&
+        !input.alt &&
+        (process.platform === 'darwin'
+          ? input.meta && !input.control
+          : input.control && !input.meta) &&
+        input.key.toLowerCase() === 'p'
+      ) {
+        event.preventDefault()
+        openQuickSwitcherWindow(BrowserWindow.getFocusedWindow() ?? shellWindow, {
+          isAiVisible: () => editorChoiceService?.effective().aiFeatures ?? true,
+          isEditorEnabled: (kind) =>
+            !(editorChoiceService?.effective().off ?? []).includes(kind as never),
+          getLang: () => currentLang(),
+          getTheme: () => currentTheme(),
+          listOpenTabs: () =>
+            manager.list().map((tab) => ({
+              id: tab.id,
+              title: tab.title,
+              path: tab.filePath ?? undefined,
+              editorKind: tab.kind,
+              activate: () => manager.activateTab(tab.id),
+            })),
+          listRecentFiles: () =>
+            readRecentFiles()
+              .slice(0, 20)
+              .map((filePath) => ({ path: filePath, title: basename(filePath) })),
+          listProjectFiles: async (q) =>
+            collectProjectFilesForQuickSwitcher(projectFolderRoots(APP_SETTINGS_PATH()), q),
+          openFile: (filePath) => {
+            void openMadeDocument(filePath)
+          },
+          listCommands: () => {
+            const lang = currentLang()
+            const newDocCommands = visibleHomeKinds(readHomeKinds()).flatMap((kind) => {
+              if (kind === 'pdfTools') return []
+              const entry = NEW_KIND_MENU[kind]
+              return [
+                {
+                  id: `new-${kind}`,
+                  title: tm(entry.label),
+                  editorKind: HOME_KIND_TO_EDITOR[kind],
+                  run: entry.open,
+                },
+              ]
+            })
+            return [
+              {
+                id: 'settings',
+                title: quickSwitcherCommandText(lang, 'cmdSettings'),
+                run: () => openHomeSettings({ section: 'general' }),
+              },
+              {
+                id: 'ai-settings',
+                title: quickSwitcherCommandText(lang, 'cmdAiSettings'),
+                aiOnly: true,
+                run: () => openHomeSettings({ section: 'aiModel' }),
+              },
+              ...newDocCommands,
+            ]
+          },
+        })
+        return
+      }
       // Ctrl+Tab in a Hangul table cell inserts a tab and Ctrl+Shift+Tab lines the paragraph
       // up at the caret, as Hancom does; elsewhere the shell keeps them for cycling tabs. The
       // editor answers from its own key map.
@@ -5683,6 +6036,39 @@ function createShellWindow(): void {
   )
   tabManager = manager
   manager.setClosedListener((closed) => recentlyClosed.push(closed))
+  manager.setOrphanRecoveryHooks({
+    fileExists: (filePath) => existsSync(filePath),
+    onSheetsRecreated: (contents) => startQueuedWorkbookNudge(contents),
+    onMissingSheetsFile: ({ filePath }) => {
+      const importsRoot = join(app.getPath('temp'), 'genoffice-imports')
+      if (!filePath || filePath.startsWith(importsRoot)) {
+        void newSheetTab()
+      } else {
+        showErrorDialog(shellWindow, tm('errNewTabFailed'), new Error(filePath))
+      }
+    },
+  })
+  // the file panel beside editor views: applied before any view is shown so a
+  // panel left open does not shift the first document after launch
+  installFilePanel({
+    settingsPath: APP_SETTINGS_PATH,
+    readSetting: (path) => readAppSettings(path)[FILE_PANEL_SETTINGS_KEY],
+    writeSetting: (path, value) => writeAppSetting(path, FILE_PANEL_SETTINGS_KEY, value),
+    shellWindow: () => shellWindow,
+    applyLayout: (choice) => manager.setFilePanel(choice),
+    uiScale: () => currentUiScale,
+    lang: currentLang,
+    viewMenuLabel: () => tm('menuView'),
+    openFilePaths: () => [...manager.openFilePaths(), ...detachedFilePaths()],
+    listFolder: (dir) => listFolder(dir, new Set(readStarredFiles())),
+    isRevealable: (path) => isRevealablePath(path) || isBesideOpenDocument(path),
+    openQuickLook: (path, nav) => showFilePanelQuickLook(path, nav),
+    closeQuickLook: () => closeFilePanelQuickLook(),
+  })
+  win.on('blur', () => handleShellWindowBlurForQuickLook())
+  win.on('minimize', () => closeFilePanelQuickLook({ restoreFocus: false }))
+  win.on('hide', () => closeFilePanelQuickLook({ restoreFocus: false }))
+  win.on('closed', () => closeFilePanelQuickLook({ restoreFocus: false }))
 
   // Docking: a detached window dragged over this window's tab strip hands its
   // document back. The strip reports the insertion slot for each preview
@@ -5817,6 +6203,9 @@ function createShellWindow(): void {
     )
   setSheetsPasswordPrompt(documentPasswordPrompt)
   setSlidesPasswordPrompt(documentPasswordPrompt)
+  setHwpPasswordPrompt(documentPasswordPrompt)
+  // the Hangul editor's document build from a hangeul-gosu spec (bundled Python)
+  setHwpGosuBuilder(gosuBuilder())
   // docs' save-as / silent first save lands on a new path → sync the tab title too
   setDocsFileSavedHook((wc, path) => {
     manager.setTabFileFor(wc.id, path)
@@ -6039,6 +6428,7 @@ const OPEN_DIALOG_EXTENSIONS = [
   'htm',
   'xmind',
   'mm',
+  'twd',
   'hwp',
   'hwpx',
   'epub',
@@ -6098,8 +6488,17 @@ const droppedFilesDeps = (): DroppedFilesDeps => ({
 })
 
 function registerDroppedFilesIpc(): void {
-  ipcMain.on(DROP_OPEN_CHANNEL, (_event, raw: unknown) => {
+  ipcMain.on(DROP_OPEN_CHANNEL, (event, raw: unknown) => {
+    // the drop itself is the user action: grant the paths for this view so
+    // editor reads of what was just dropped verify against the ledger
+    sharedPathGrants().grant(event.sender.id, seenFilePaths(raw))
     void handleDroppedFiles(raw, droppedFilesDeps())
+  })
+  // the grant-ledger feed for page-handled drops (AI attachment panels,
+  // image inserts) and clipboard file pastes: the preload bridge records
+  // every OS file drop/paste it resolves, claimed or not
+  ipcMain.on(USER_FILE_PATHS_SEEN_CHANNEL, (event, raw: unknown) => {
+    sharedPathGrants().grant(event.sender.id, seenFilePaths(raw))
   })
 }
 
@@ -6254,8 +6653,8 @@ function routeDocumentPath(filePath: string): boolean {
     if (existing) {
       tabManager.activateTab(existing)
     } else {
-      tabManager.openSheetsTab(filePath)
-      startQueuedWorkbookNudge()
+      const tabId = tabManager.openSheetsTab(filePath)
+      startQueuedWorkbookNudge(tabManager.webContentsForTab(tabId))
     }
     return true
   }
@@ -6432,15 +6831,51 @@ async function openLegacyCopyTab(filePath: string): Promise<void> {
 }
 
 /**
- * "New spreadsheet" no longer drops a file in the default folder up front: the
- * blank workbook is created in a temp directory and its first Save goes through
- * Save As (the same path an .xls/.tsv import takes), so a new tab that is
- * closed without saving leaves nothing behind to delete by hand — the temp
- * directory is discarded with the session. The save pipeline still needs a real
- * file to edit, hence the backing workbook rather than the in-memory blank grid.
- * Falls back to a file in the default folder, then to the in-memory blank tab.
+ * Create a file-backed blank .xlsx for a new spreadsheet tab: temp directory
+ * first (first Save goes through Save As so closing without saving leaves
+ * nothing behind), falling back to the default save folder. Never falls back
+ * silently to the in-memory demo grid; when both writes fail, opens the tab in
+ * load-error state so the user can retry without losing edits.
  */
+async function retryBlankSheetsWorkbookFor(targetContents: WebContents): Promise<void> {
+  if (targetContents.isDestroyed()) return
+  const dir = newFileDir('sheet')
+  let suggestedPath = uniquePathIn(dir, `${tm('untitledSheet')}.xlsx`)
+  for (let i = 2; sheetsSuggestedPathTaken(suggestedPath); i++)
+    suggestedPath = uniquePathIn(dir, `${tm('untitledSheet')} ${i}.xlsx`)
+  try {
+    const tempDir = join(app.getPath('temp'), 'genoffice-imports', randomUUID())
+    mkdirSync(tempDir, { recursive: true })
+    const backingPath = join(tempDir, basename(suggestedPath))
+    markSheetsUnsavedNew(backingPath, suggestedPath, tempDir)
+    try {
+      await atomicWriteFile(backingPath, await blankXlsxBuffer())
+    } catch (err) {
+      unmarkSheetsUnsavedNew(backingPath)
+      throw err
+    }
+    markSheetsUntitledPath(backingPath)
+    queueWorkbookForView(targetContents, backingPath)
+    tabManager?.setTabFileFor(targetContents.id, backingPath)
+    startQueuedWorkbookNudge(targetContents)
+    return
+  } catch (err) {
+    console.warn('[shell] retry temp workbook create failed, trying default folder:', err)
+    try {
+      await atomicWriteFile(suggestedPath, await blankXlsxBuffer())
+      markSheetsUntitledPath(suggestedPath)
+      queueWorkbookForView(targetContents, suggestedPath)
+      tabManager?.setTabFileFor(targetContents.id, suggestedPath)
+      startQueuedWorkbookNudge(targetContents)
+    } catch (fallbackErr) {
+      const reason = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+      notifyQueuedWorkbookLoadFailed(targetContents, reason)
+    }
+  }
+}
+
 async function newSheetTab(recoverAs?: string): Promise<void> {
+  setSheetsRetryNewBlankHook(retryBlankSheetsWorkbookFor)
   // recoverAs: the would-be path of a new workbook whose recovery copy
   // survived a crash; the sheets module offers it under that name
   const dir = newFileDir('sheet')
@@ -6464,8 +6899,8 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
     }
     // eligible for content-derived auto-rename after the first AI generation
     markSheetsUntitledPath(backingPath)
-    tabManager?.openSheetsTab(backingPath)
-    startQueuedWorkbookNudge()
+    const tabId = tabManager?.openSheetsTab(backingPath)
+    startQueuedWorkbookNudge(tabId ? tabManager?.webContentsForTab(tabId) : undefined)
     // no recent-file entry yet: there is no user-visible file until it is saved
   } catch (err) {
     console.warn('[shell] temp workbook create failed, writing to the default folder:', err)
@@ -6475,11 +6910,18 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
       routeDocumentPath(suggestedPath)
     } catch (fallbackErr) {
       console.warn(
-        '[shell] blank workbook create failed, opening in-memory blank tab:',
+        '[shell] blank workbook create failed; opening load-error state instead of in-memory demo mode:',
         fallbackErr,
       )
+      const reason = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
       try {
-        tabManager?.openSheetsTab(undefined, { newBlank: true })
+        const tabId = tabManager?.openSheetsTab(undefined, { loadError: reason })
+        const targetContents = tabId ? tabManager?.webContentsForTab(tabId) : undefined
+        if (targetContents) {
+          notifyQueuedWorkbookLoadFailed(targetContents, reason)
+        } else {
+          surfaceNewTabError(fallbackErr)
+        }
       } catch (finalErr) {
         surfaceNewTabError(finalErr)
       }
@@ -6543,7 +6985,7 @@ async function openBlankSheetsTabForMcp(): Promise<number> {
   // Same nudge the interactive path uses: the renderer subscribes to the open
   // action only after Univer mounts, so a single push can land in the void on a
   // cold start and leave the tab sitting on a blank in-memory workbook.
-  startQueuedWorkbookNudge()
+  startQueuedWorkbookNudge(view.webContents)
   return view.webContents.id
 }
 
@@ -6675,30 +7117,19 @@ async function newPdfTab(): Promise<void> {
 /**
  * The sheets renderer subscribes to menu actions only after Univer finishes
  * mounting (seconds on cold start), so a single 'open' can fire into the
- * void. Re-send until the queued workbook is consumed; consumption clears the
- * queue entry main-side (sheets-main), which stops the loop. The nudge only
- * reaches the active tab, so it gates on that tab's own queue entry —
- * background tabs from a multi-select Open pull their path themselves via the
- * renderer's has-queued-workbook poll.
+ * void. Re-send directly to that tab's webContents until its queued workbook
+ * is consumed; consumption clears the queue entry main-side (sheets-main),
+ * which stops that tab's loop without leaking nudges into sibling tabs.
  */
-let workbookNudgeTimer: ReturnType<typeof setInterval> | null = null
+const queuedWorkbookNudger = createTargetedWorkbookNudger({
+  getActiveWebContents: () => getActiveSheetsWebContents(),
+  hasQueuedWorkbook: (wc) => hasQueuedWorkbookForView(wc),
+  nudge: (wc) => nudgeQueuedWorkbook(wc),
+  hasSheetsTab: () => Boolean(tabManager?.findSheetsTab()),
+})
 
-function startQueuedWorkbookNudge(): void {
-  if (workbookNudgeTimer) clearInterval(workbookNudgeTimer)
-  const startedAt = Date.now()
-  sendSheetsMenuAction('open')
-  workbookNudgeTimer = setInterval(() => {
-    if (
-      !hasActiveQueuedWorkbook() ||
-      Date.now() - startedAt > 30_000 ||
-      !tabManager?.findSheetsTab()
-    ) {
-      if (workbookNudgeTimer) clearInterval(workbookNudgeTimer)
-      workbookNudgeTimer = null
-      return
-    }
-    sendSheetsMenuAction('open')
-  }, 700)
+function startQueuedWorkbookNudge(targetContents?: WebContents): void {
+  queuedWorkbookNudger.start(targetContents)
 }
 
 // ---- project folders (decision 0088) ----
@@ -7191,8 +7622,25 @@ function registerHomeIpc(): void {
     if (typeof path === 'string') toggleStarredFile(path)
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (_event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
     if (typeof path !== 'string' || !path || path.length > 4096) return
+    // Renderer-facing open channel: the path must be one the home UI can
+    // legitimately show (folder tree, project folders, recents, starred, save
+    // folder), one beside a document the view has open (wiki links resolve
+    // there), or one this view's user physically handed over (OS drop /
+    // clipboard file / attachment picker — recorded in the shared grant
+    // ledger). Without the check the channel is an open-any-file primitive for
+    // a compromised renderer; e2e drives it with fixture paths and skips it.
+    if (
+      process.env.GENOFFICE_E2E !== '1' &&
+      !isRevealablePath(path) &&
+      !isBesideOpenDocument(path) &&
+      !sharedPathGrants().has(event.sender.id, path)
+    )
+      return
+    // no grant here: opening is its own authority, and a grant to the calling
+    // view would let any view read anything beside a folder root or a recent
+    // through files:read without ever opening it
     openDocumentPath(path)
     fileIndexer?.refresh()
   })
@@ -7211,7 +7659,7 @@ function registerHomeIpc(): void {
         { name: tm('filterPdf'), extensions: ['pdf'] },
         { name: tm('filterMarkdown'), extensions: ['md', 'markdown', 'txt', 'json'] },
         { name: tm('filterHtml'), extensions: ['html', 'htm'] },
-        { name: tm('filterMindmap'), extensions: ['xmind', 'mm'] },
+        { name: tm('filterMindmap'), extensions: ['xmind', 'mm', 'twd'] },
         { name: tm('filterHwp'), extensions: ['hwp', 'hwpx'] },
         { name: tm('filterEpub'), extensions: ['epub'] },
         {
@@ -7225,7 +7673,11 @@ function registerHomeIpc(): void {
       ],
       properties: ['openFile', 'multiSelections'],
     })
-    if (!result.canceled) void requestOpenPaths(result.filePaths)
+    if (!result.canceled && result.filePaths.length > 0) {
+      // user picked them through the dialog: grant for this view's reads
+      sharedPathGrants().grant(event.sender.id, result.filePaths)
+      void requestOpenPaths(result.filePaths)
+    }
   })
 
   ipcMain.handle(HOME_CHANNELS.newDoc, (_event, opts?: NewFileOpts) => {
@@ -7295,7 +7747,8 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.revealPath, (_event, path: unknown) => {
-    if (typeof path === 'string' && existsSync(path)) shell.showItemInFolder(path)
+    if (typeof path === 'string' && isRevealablePath(path) && existsSync(path))
+      shell.showItemInFolder(path)
   })
 
   ipcMain.handle(
@@ -7753,6 +8206,8 @@ function registerHomeIpc(): void {
 
   ipcMain.handle(HOME_CHANNELS.getHwpDefaultFormat, () => readHwpDefaultFormat(app))
 
+  registerMobileStoreIpc({ settingsPath: APP_SETTINGS_PATH, lang: currentLang })
+
   ipcMain.handle(HOME_KINDS_CHANNELS.get, () => readHomeKinds())
 
   ipcMain.handle(HOME_KINDS_CHANNELS.set, (_event, raw: unknown) => {
@@ -7862,21 +8317,41 @@ interface MenuIconSet {
   whiteboard: NativeImage
   home: NativeImage
 }
+const MENU_ICON_PATHS: Record<keyof MenuIconSet, readonly [string, string]> = {
+  docx: [menuDocxIcon1x, menuDocxIcon2x],
+  xlsx: [menuXlsxIcon1x, menuXlsxIcon2x],
+  pptx: [menuPptxIcon1x, menuPptxIcon2x],
+  pdf: [menuPdfIcon1x, menuPdfIcon2x],
+  md: [menuMdIcon1x, menuMdIcon2x],
+  html: [menuHtmlIcon1x, menuHtmlIcon2x],
+  mindmap: [menuMindmapIcon1x, menuMindmapIcon2x],
+  hwp: [menuHwpIcon1x, menuHwpIcon2x],
+  epub: [menuEpubIcon1x, menuEpubIcon2x],
+  diagram: [menuDiagramIcon1x, menuDiagramIcon2x],
+  whiteboard: [menuWhiteboardIcon1x, menuWhiteboardIcon2x],
+  home: [menuHomeIcon1x, menuHomeIcon2x],
+}
+// Decode each icon on first demand rather than all 24 PNGs when e.g. only the tray icon is read.
+const menuIconEntries: Partial<MenuIconSet> = {}
 let menuIconCache: MenuIconSet | null = null
 function menuIcons(): MenuIconSet {
-  menuIconCache ??= {
-    docx: loadMenuIcon(menuDocxIcon1x, menuDocxIcon2x),
-    xlsx: loadMenuIcon(menuXlsxIcon1x, menuXlsxIcon2x),
-    pptx: loadMenuIcon(menuPptxIcon1x, menuPptxIcon2x),
-    pdf: loadMenuIcon(menuPdfIcon1x, menuPdfIcon2x),
-    md: loadMenuIcon(menuMdIcon1x, menuMdIcon2x),
-    html: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
-    mindmap: loadMenuIcon(menuMindmapIcon1x, menuMindmapIcon2x),
-    hwp: loadMenuIcon(menuHwpIcon1x, menuHwpIcon2x),
-    epub: loadMenuIcon(menuEpubIcon1x, menuEpubIcon2x),
-    diagram: loadMenuIcon(menuDiagramIcon1x, menuDiagramIcon2x),
-    whiteboard: loadMenuIcon(menuWhiteboardIcon1x, menuWhiteboardIcon2x),
-    home: loadMenuIcon(menuHomeIcon1x, menuHomeIcon2x),
+  if (!menuIconCache) {
+    const view = {} as MenuIconSet
+    for (const key of Object.keys(MENU_ICON_PATHS) as Array<keyof MenuIconSet>) {
+      Object.defineProperty(view, key, {
+        enumerable: true,
+        get() {
+          let icon = menuIconEntries[key]
+          if (!icon) {
+            const [p1, p2] = MENU_ICON_PATHS[key]
+            icon = loadMenuIcon(p1, p2)
+            menuIconEntries[key] = icon
+          }
+          return icon
+        },
+      })
+    }
+    menuIconCache = view
   }
   return menuIconCache
 }
@@ -8120,11 +8595,13 @@ function updateSplitHint(screenX: number, screenY: number): void {
   // the hint marks the b-side pane the drop would land in — the same window
   // content coordinates the pane views are laid out in (bounding the space
   // below the strip, like TabManager.contentBounds)
+  // the open file panel keeps the left of the window, so the panes start after it
+  const inset = currentFilePanelInset(bounds.width)
   const rects = paneRects(
     {
-      x: 0,
+      x: inset,
       y: TAB_STRIP_HEIGHT,
-      width: bounds.width,
+      width: Math.max(0, bounds.width - inset),
       height: Math.max(0, bounds.height - TAB_STRIP_HEIGHT),
     },
     zone,
@@ -8320,6 +8797,9 @@ function placeSplitMemoryOrHome(): void {
       manager.openHomeTab()
       return
     }
+    // an editor that splits one document in itself opens whole: its split is not remembered
+    if (manager.list().some((tab) => tab.id === aTabId && splitsInEditor(tab.kind, tab.filePath)))
+      return
     const bTabId = manager.openDuplicatePaneTab(aTabId)
     if (bTabId === null) return
     manager.beginSplit(aTabId, bTabId, orientation, ratio, focus)
@@ -9055,6 +9535,13 @@ function buildHwpMenu(): void {
           click: () => {
             const tab = activeHwpTarget()
             if (tab) void requestHwpSave(tab.webContents, 'saveAs')
+          },
+        },
+        {
+          label: tm('menuSaveSubmission'),
+          click: () => {
+            const tab = activeHwpTarget()
+            if (tab) void requestHwpSubmissionSave(tab.webContents)
           },
         },
         { type: 'separator' },
@@ -9835,8 +10322,9 @@ interface PdfExportPreset {
 
 /**
  * Export as Word for pdf tabs, fully local (pdf2docx P4): flush pending
- * edits, pick the destination, convert in-process via PDFium wasm, write the
- * file and open it in a Docs tab. No login, no credits.
+ * edits, pick the destination, convert in the pdf-structure utilityProcess so
+ * PDFium and the sync OCR helper never stall the shell main process, and open
+ * the file in a Docs tab. No login, no credits.
  */
 async function exportPdfAsDocxLocal(preset?: PdfExportPreset): Promise<void> {
   const tab = preset?.tab ?? activePdfTarget()
@@ -9874,10 +10362,14 @@ async function exportPdfAsDocxLocal(preset?: PdfExportPreset): Promise<void> {
     }
     host.setProgressBar(2)
     // encrypted PDFs prompt for the password (P23), looping on wrong entries;
-    // null result = user cancelled the prompt → abort silently
+    // null result = user cancelled the prompt or tab closed → abort silently
     const pdfPath = tab.filePath
-    const result = await convertPdfFileToDocxLocalWithPrompt(
+    const result = await convertPdfFileViaJobWithPrompt(
+      (job, onProgress) =>
+        runWindowJob(tab.webContents, `pdf-export-docx-${randomUUID()}`, job, onProgress),
+      'docx',
       pdfPath,
+      picked.filePath,
       (retry) =>
         promptPdfPassword(host, {
           fileName: basename(pdfPath),
@@ -9904,7 +10396,6 @@ async function exportPdfAsDocxLocal(preset?: PdfExportPreset): Promise<void> {
       },
     )
     if (result === null) return
-    await atomicWriteFile(picked.filePath, result.docx)
 
     // degrade transparency (plan §7.6 dual-track split): whole scan → say so
     // once; individual image-fallback pages → name them;
@@ -9979,10 +10470,10 @@ async function exportPdfAsDocxLocal(preset?: PdfExportPreset): Promise<void> {
 
 /**
  * Export as PowerPoint for pdf tabs, fully local (pdf2pptx P25): flush
- * pending edits, pick the destination, convert in-process via PDFium wasm,
- * write the file and open it in a Slides tab. No login, no credits. Shares
- * the in-flight guard with the Word exports so pdfium never runs two
- * conversions at once.
+ * pending edits, pick the destination, convert in the pdf-structure
+ * utilityProcess so PDFium never stalls the shell main process, and open the
+ * file in a Slides tab. No login, no credits. Shares the in-flight guard with
+ * the Word exports so only one office export runs at a time.
  */
 async function exportPdfAsPptxLocal(preset?: PdfExportPreset): Promise<void> {
   const tab = preset?.tab ?? activePdfTarget()
@@ -10019,10 +10510,14 @@ async function exportPdfAsPptxLocal(preset?: PdfExportPreset): Promise<void> {
     }
     host.setProgressBar(2)
     // encrypted PDFs prompt for the password (P23), looping on wrong entries;
-    // null result = user cancelled the prompt → abort silently
+    // null result = user cancelled the prompt or tab closed → abort silently
     const pdfPath = tab.filePath
-    const result = await convertPdfFileToPptxLocalWithPrompt(
+    const result = await convertPdfFileViaJobWithPrompt(
+      (job, onProgress) =>
+        runWindowJob(tab.webContents, `pdf-export-pptx-${randomUUID()}`, job, onProgress),
+      'pptx',
       pdfPath,
+      picked.filePath,
       (retry) =>
         promptPdfPassword(host, {
           fileName: basename(pdfPath),
@@ -10049,7 +10544,6 @@ async function exportPdfAsPptxLocal(preset?: PdfExportPreset): Promise<void> {
       },
     )
     if (result === null) return
-    await atomicWriteFile(picked.filePath, result.pptx)
 
     // degrade transparency (same split as the Word export): whole scan vs
     // individual image-fallback pages
@@ -10096,10 +10590,10 @@ async function exportPdfAsPptxLocal(preset?: PdfExportPreset): Promise<void> {
 
 /**
  * Export as Excel for pdf tabs, fully local (pdf2xlsx P26): flush pending
- * edits, pick the destination, convert in-process via PDFium wasm, write the
- * file and open it in a Sheets tab. No login, no credits. Shares the
- * in-flight guard with the Word/PowerPoint exports so pdfium never runs two
- * conversions at once.
+ * edits, pick the destination, convert in the pdf-structure utilityProcess so
+ * PDFium never stalls the shell main process, and open the file in a Sheets
+ * tab. No login, no credits. Shares the in-flight guard with the
+ * Word/PowerPoint exports so only one office export runs at a time.
  */
 async function exportPdfAsXlsxLocal(preset?: PdfExportPreset): Promise<void> {
   const tab = preset?.tab ?? activePdfTarget()
@@ -10136,10 +10630,14 @@ async function exportPdfAsXlsxLocal(preset?: PdfExportPreset): Promise<void> {
     }
     host.setProgressBar(2)
     // encrypted PDFs prompt for the password (P23), looping on wrong entries;
-    // null result = user cancelled the prompt → abort silently
+    // null result = user cancelled the prompt or tab closed → abort silently
     const pdfPath = tab.filePath
-    const result = await convertPdfFileToXlsxLocalWithPrompt(
+    const result = await convertPdfFileViaJobWithPrompt(
+      (job, onProgress) =>
+        runWindowJob(tab.webContents, `pdf-export-xlsx-${randomUUID()}`, job, onProgress),
+      'xlsx',
       pdfPath,
+      picked.filePath,
       (retry) =>
         promptPdfPassword(host, {
           fileName: basename(pdfPath),
@@ -10166,7 +10664,6 @@ async function exportPdfAsXlsxLocal(preset?: PdfExportPreset): Promise<void> {
       },
     )
     if (result === null) return
-    await atomicWriteFile(picked.filePath, result.xlsx)
 
     // degrade transparency: pages that could not become cells got a notice
     // row on their worksheet instead of an image (a spreadsheet has none)
@@ -10360,14 +10857,7 @@ function installDockMenu(): void {
 // env vars, so fall back to the system HTTP proxy. The renderer uses Chromium's system proxy and
 // is unaffected. Same bootstrap as slides-main startSlidesStandalone.
 async function installMainProcessProxy(): Promise<void> {
-  let proxyUrl = [
-    process.env.HTTPS_PROXY,
-    process.env.https_proxy,
-    process.env.HTTP_PROXY,
-    process.env.http_proxy,
-    process.env.ALL_PROXY,
-    process.env.all_proxy,
-  ].find((v) => v && /^https?:\/\//.test(v))
+  let proxyUrl = resolveProxyUrlFromEnv(process.env)
   if (!proxyUrl) {
     try {
       // PAC/rule proxies answer per-host; one dispatcher serves every main-process
@@ -10382,12 +10872,12 @@ async function installMainProcessProxy(): Promise<void> {
   }
   if (!proxyUrl) return
   try {
-    const { ProxyAgent, setGlobalDispatcher } = await import('undici')
-    setGlobalDispatcher(new ProxyAgent(proxyUrl))
+    const dispatcher = await installProxyRoutingDispatcher({ proxyUrl })
+    setAiProxyRouteResolver((url) => dispatcher.routeFor(url))
     // strip user:pass credentials before logging
-    console.log('[proxy] main-process fetch via', proxyUrl.replace(/\/\/[^@/]*@/, '//***@'))
+    console.log('[proxy] main-process fetch via', redactProxyUrl(proxyUrl))
   } catch (e) {
-    console.warn('[proxy] failed to set ProxyAgent:', e)
+    console.warn('[proxy] failed to set proxy dispatcher:', e)
   }
 }
 
@@ -10449,7 +10939,7 @@ function openHomeSettings(target: { section: string; field?: string }): void {
   tabManager?.openHomeTab()
   win.webContents.send(HOME_CHANNELS.openSettings, target)
 }
-ipcMain.handle('ai:open-model-settings', () => openHomeSettings({ section: 'aiModel' }))
+ipcMain.handle('ai:open-model-settings', () => openHomeSettings({ section: 'aiApiKey' }))
 // the slides template gallery's "Change" beside the default fonts (decision 0115)
 ipcMain.handle('slides:open-font-settings', () =>
   openHomeSettings({ section: 'general', field: 'slidesAiFonts' }),
@@ -10496,8 +10986,72 @@ registerIntegrationsIpc({
     : join(APPS_ROOT, '..', 'packages', 'cli', 'package.json'),
 })
 registerResultStoreIpc(ipcMain, () => app.getPath('userData'))
+registerVersionTimelineIpc(ipcMain, new VersionTimelineStore({ baseDir: app.getPath('userData') }))
+registerDiagnosticsIpc(ipcMain, {
+  userDataDir: () => app.getPath('userData'),
+  collectInput: () => {
+    const rawSubs = sharedSubscriptionStatuses() as Record<
+      string,
+      { state?: unknown; version?: unknown } | undefined
+    >
+    const subscriptions: Record<string, { state: string; version?: string }> = {}
+    for (const [provider, status] of Object.entries(rawSubs)) {
+      if (!status || typeof status.state !== 'string') continue
+      subscriptions[provider] = {
+        state: status.state,
+        ...(typeof status.version === 'string' ? { version: status.version } : {}),
+      }
+    }
+    return {
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      osRelease: release(),
+      uiLang: currentLang(),
+      subscriptions,
+    }
+  },
+  pickSavePath: async (defaultName) => {
+    const parent = BrowserWindow.getFocusedWindow() ?? shellWindow ?? undefined
+    const opts = {
+      defaultPath: defaultName,
+      filters: [{ name: 'ZIP', extensions: ['zip'] }],
+    }
+    const res = parent
+      ? await dialog.showSaveDialog(parent, opts)
+      : await dialog.showSaveDialog(opts)
+    return res.canceled || !res.filePath ? null : res.filePath
+  },
+})
+registerQuickSwitcherIpc(ipcMain)
+registerGenerateEditorIpc(ipcMain, {
+  resolveTabForSender: (senderId) => {
+    const tabId = tabManager?.tabIdForWebContents(senderId)
+    if (tabId) {
+      const list = tabManager?.list() ?? []
+      const found = list.find((t) => t.id === tabId)
+      if (!found) return null
+      return {
+        webContentsId: senderId,
+        filePath: found.filePath ?? undefined,
+        title: found.title,
+        parent: shellWindow,
+      }
+    }
+    const detached = detachedDocumentFor(senderId)
+    if (!detached) return null
+    return {
+      webContentsId: senderId,
+      filePath: detached.filePath ?? undefined,
+      title: detached.title,
+      parent: detachedWindowForWebContents(senderId) ?? shellWindow,
+    }
+  },
+  openForDocument: (doc) => openGenerateWindowForDocument(doc),
+})
 registerTabsIpc()
 registerSplitIpc()
+registerFilePanelIpc(insideAnyRoot)
 registerDroppedFilesIpc()
 registerPdfStructureIpc()
 registerPdfConvertUiIpc({
@@ -10528,11 +11082,18 @@ const builtinSkillsDir = (): string =>
 const userSkills = createUserSkillsService({
   homeDir: () => homedir(),
   builtinDir: builtinSkillsDir,
+  builtinCraftDir: () =>
+    builtinCraftDirFor({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+    }),
   settingsPath: APP_SETTINGS_PATH,
   tempDir: () => join(tmpdir(), 'ieumoffice-skills'),
   trash: (path) => shell.trashItem(path),
   // Node's fetch: no browser cookies; the core sets no-redirect and no-credentials per request
   fetch: (url, init) => fetch(url, init),
+  bundledPythonAvailable: async () => (await bundledPythonStatus()).available,
 })
 /** Bring the main window forward with the settings open on the skills page */
 function openSkillsSettings(): void {
@@ -10628,8 +11189,8 @@ async function openTemplateCopyTab(copy: TemplateCopy): Promise<OpenedCopyTab | 
     throw err
   }
   const tabId = manager.openSheetsTab(backingPath)
-  startQueuedWorkbookNudge()
   const contents = manager.webContentsForTab(tabId)
+  startQueuedWorkbookNudge(contents)
   return contents ? { tabId, contents } : null
 }
 
@@ -10642,14 +11203,22 @@ const devPidFile = () => join(app.getPath('userData'), 'dev-instance.pid')
 /** Hidden-window exporters, one per editor module (HEADLESS_TARGETS says which formats each takes). */
 const headlessExporters: HeadlessExporters = {
   // the request stays with the diagram exporter: docs and html take a timeout fourth
-  docs: (input, outPath, format) => exportDocsHeadless(input, outPath, format),
+  docs: (input, outPath, format, request) =>
+    runExporterWithLegacyConversion(input, outPath, format, request, (p, o, f) =>
+      exportDocsHeadless(p, o, f),
+    ),
   sheets: (input, outPath) => exportSheetsPdfHeadless(input, outPath),
-  slides: (input, outPath) => exportSlidesPdfHeadless(input, outPath),
+  slides: (input, outPath, format, request) =>
+    runExporterWithLegacyConversion(input, outPath, format, request, (p, o) =>
+      exportSlidesPdfHeadless(p, o),
+    ),
   markdown: (input, outPath) => exportMarkdownPdfHeadless(input, outPath),
   html: (input, outPath, format) => exportHtmlHeadless(input, outPath, format),
   hwp: (input, outPath) => exportHwpPdfHeadless(input, outPath),
   diagram: exportDiagramHeadless,
   whiteboard: (_input, _outPath, _format, request) => exportWhiteboardHeadless(request),
+  mindmap: (input, outPath) => exportMindmapPdfHeadless(input, outPath),
+  epub: (input, outPath) => exportEpubPdfHeadless(input, outPath),
 }
 
 /**
@@ -10683,6 +11252,10 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
+  if (renderPagesArgv.kind !== 'none') {
+    await runHeadlessRenderPagesEntry(renderPagesArgv)
+    return
+  }
   // safeStorage works only once the app is ready: keys read before this read as empty
   const secretCodec = safeStorageCodec(safeStorage, process.platform, () =>
     sealingKeyOnDisk(join(app.getPath('userData'), 'Local State')),
@@ -10713,6 +11286,8 @@ app.whenReady().then(async () => {
   // the open books' pictures, styles and fonts (only entries of a book a tab has open)
   registerEpubAssetProtocol()
   if (headlessArgv.kind !== 'none') {
+    // Headless renderers use the same shared language as editor tabs.
+    currentLang()
     await runHeadlessExportEntry(headlessArgv)
     return
   }
@@ -10751,6 +11326,9 @@ app.whenReady().then(async () => {
   // a subscription CLI a force-killed previous run left behind is ended, then
   // this run records the ones it starts (userData is final by now)
   void initSubscriptionChildTracking(app.getPath('userData')).catch(() => undefined)
+  // the bundled Python self-check runs once in the background, after the first
+  // window has had the CPU; anything needing the verdict awaits bundledPythonStatus()
+  setTimeout(startBundledPythonCheck, 3000)
   // keys an earlier version (or a hand edit) left plain are sealed once this run holds the lock;
   // on the very first run the key is not on disk yet, so this only makes Chromium create it and
   // the keys are sealed on a later save or the next start
@@ -10793,6 +11371,7 @@ app.whenReady().then(async () => {
   startSheetsCaptureServer()
   registerOutboundIpc({
     internetToolsOn: () => readStoredAiSettings().internetTools !== false,
+    skipAddressCheck: () => readStoredAiSettings().skipAddressCheck === true,
     lang: () => currentLang(),
     window: () => shellWindow,
   })
@@ -10800,6 +11379,7 @@ app.whenReady().then(async () => {
     userData: () => app.getPath('userData'),
     settingsPath: APP_SETTINGS_PATH,
     lang: () => currentLang(),
+    theme: () => currentTheme(),
     window: () => shellWindow,
     // a Drive copy opens like any local file; the Drive service already chose the
     // copy. A pick of a turned-off editor's file asks first (spec 7.2).
@@ -10812,7 +11392,8 @@ app.whenReady().then(async () => {
       ),
     parse: (path) => parseFileToText(path),
     freeAi: () => freeAiInUse(readStoredAiSettings()),
-    documentOf: (id) => tabManager?.describeWebContents(id)?.filePath ?? null,
+    documentOf: (id) =>
+      (tabManager?.describeWebContents(id) ?? detachedDocumentFor(id))?.filePath ?? null,
   })
   // The person's own MCP servers: one connection per server for every window;
   // Settings changes them through a channel only the shell window may use.
@@ -10904,6 +11485,12 @@ app.whenReady().then(async () => {
       if (!res.ok) throw new Error(`Download failed (${res.status})`)
       return new Uint8Array(await res.arrayBuffer())
     },
+    convertWebpToPng: (bytes) => {
+      const img = nativeImage.createFromBuffer(Buffer.from(bytes))
+      if (img.isEmpty()) return null
+      const png = img.toPNG()
+      return png.byteLength > 0 ? new Uint8Array(png.buffer, png.byteOffset, png.byteLength) : null
+    },
   })
   // Which open documents have unsaved changes, for the attachment readers of the
   // editor mains and the knowledge base: a file being edited is not read as
@@ -10963,6 +11550,15 @@ app.whenReady().then(async () => {
       revealShellWindow()
       return openDocumentPath(path)
     },
+    openSplitInEditor: (path) => {
+      revealShellWindow()
+      const opened = openDocumentPath(path)
+      const tab = tabManager?.findTabByPath(path) ?? findDetachedTabByPath(path)
+      if (tab && !tab.webContents.isDestroyed()) {
+        requestPdfSplitDialog(tab.webContents)
+      }
+      return opened
+    },
     runJob: runWindowJob,
     cancelJob: cancelWindowJob,
   })
@@ -10990,6 +11586,16 @@ app.whenReady().then(async () => {
       stopQuickLookRuntime()
       app.quit()
     },
+    filePanelLayout: () => {
+      if (!shellWindow || shellWindow.isDestroyed()) return null
+      const contentWidth = shellWindow.getContentBounds().width
+      return {
+        panelInset: currentFilePanelInset(contentWidth),
+        topInset: tabStripHeight(currentUiScale),
+      }
+    },
+    onFilePanelStateChanged: (state) => notifyFilePanelQuickLookChanged(state),
+    onFilePanelStep: (delta) => notifyFilePanelQuickLookStep(delta),
   })
   // The generate window ("make a new document from these files"): Home's entry
   // points open it; "make" opens a new untitled tab with the request queued
@@ -11004,7 +11610,13 @@ app.whenReady().then(async () => {
       revealShellWindow()
       const manager = ensureTabManager()
       const contents = manager.webContentsForTab(manager.openGenerateTargetTab(handoff))
-      if (contents) followOpenerProject(contents, opener)
+      if (contents) {
+        driveService?.trackMaterials(
+          contents,
+          handoff.materials.map((material) => material.path),
+        )
+        followOpenerProject(contents, opener)
+      }
     },
     askEditor: (item, withFileOnly, source) =>
       withFileOnly
@@ -11020,7 +11632,10 @@ app.whenReady().then(async () => {
       revealShellWindow()
       const manager = ensureTabManager()
       const contents = manager.webContentsForTab(manager.openConversionResult(doc))
-      if (contents) followOpenerProject(contents, opener)
+      if (contents) {
+        driveService?.trackMaterials(contents, doc.sources)
+        followOpenerProject(contents, opener)
+      }
     },
     starredGroupPaths: (group) => {
       const groupOf = readStarredGroupMap()
@@ -11200,15 +11815,35 @@ app.whenReady().then(async () => {
       openGate.check(path, 'user', (picked) => routeDocumentPath(picked)) ??
       routeDocumentPath(path),
     openDocuments: () => [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()],
+    projectRoots: () => readProjectsSettings(APP_SETTINGS_PATH()).list.map(({ path }) => path),
     userData: app.getPath('userData'),
+    // the bundled Python first on the commands' PATH and the page render command (the app
+    // binary as Node on Resources/render-pages, which starts inside Codex's sandbox), once
+    // the Python's self-check passed; nothing added otherwise
+    commandEnv: async () => {
+      const host = {
+        isPackaged: app.isPackaged,
+        execPath: process.execPath,
+        appPath: app.getAppPath(),
+        resourcesPath: process.resourcesPath,
+        platform: process.platform,
+      }
+      return agentCommandEnvOf(
+        await bundledPythonStatus(),
+        nodeRenderPagesCommand(host).json,
+        appInstallDirs(host),
+      )
+    },
     runners: {
       claude: (options, onEvent) => startClaudeAgentSession(options, onEvent),
       codex: (options, onEvent) => startCodexAgentSession(options, onEvent),
+      antigravity: (options, onEvent) => startAntigravityAgentSession(options, onEvent),
     },
     // the session's skill tools only show a card or an install proposal in the agent window
-    startAppMcp: (projectRoot, { skillTools }) => {
+    startAppMcp: async (projectRoot, { skillTools }) => {
       const mcp = currentMcpRuntimeDeps()
       if (!mcp) throw new Error('the MCP runtime is not configured')
+      const { startAgentMcpServer } = await import('./agent/agent-mcp')
       return startAgentMcpServer({ ...mcp, skillTools }, projectRoot)
     },
     // the person's MCP servers reach a session through relays the app opens (user MCP spec 9)
@@ -11239,6 +11874,7 @@ app.whenReady().then(async () => {
   void startMcpFromSettings(currentMcpSettings()).catch((error) => {
     console.error('[mcp] failed to start on boot:', error)
   })
+  installGrantRelease()
   installUiScale()
   installPointerSize(app)
   installTabShortcuts()
@@ -11393,7 +12029,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   // A headless export destroys its hidden window between documents; only
   // runHeadlessExportEntry decides when that run is over.
-  if (headlessArgv.kind !== 'none') return
+  if (headlessArgv.kind !== 'none' || renderPagesArgv.kind !== 'none') return
   if (shouldKeepQuickLookInTray()) return
   if (process.platform !== 'darwin') app.quit()
 })
@@ -11444,10 +12080,16 @@ function releaseAppResources(): void {
   // a second instance that lost the lock quits too; it must not delete the running editor's list
   if (ownsOpenDocumentsRegistry) clearOpenDocuments(OPEN_DOCUMENTS_PATH())
   stopAgentSessions()
+  void closeAllAntigravityPanelSessions()
   driveService?.stop()
   void mcpHub?.stopAll()
   stopQuickLookRuntime()
+  cleanupPdfToolsOnQuit()
+  stopGosuBuilds()
+  stopBundledPythonCheck()
   shutdownSubscriptionChildren()
+  // after the programs were told to end: their folders hold conversation records
+  removeTrackedTempDirsSync()
 }
 
 // app.exit() and process.exit() skip before-quit / will-quit (the headless
@@ -11457,5 +12099,8 @@ function releaseAppResources(): void {
 process.on('exit', () => {
   fileIndexer?.stop()
   stopParseSidecar()
+  cleanupPdfToolsOnQuit()
+  stopGosuBuilds()
+  stopBundledPythonCheck()
   shutdownSubscriptionChildren()
 })

@@ -7,22 +7,25 @@ test.describe('home screen', () => {
     const { page } = launched
     try {
       await expect(page.locator('.home-hero')).toBeVisible()
-      // the quick-create cards, the PDF tools card and, always last, the "Open file" browse card
-      await expect(page.locator('.quick-card')).toHaveCount(12)
+      // one compact tile per new-document kind; Open file and PDF tools sit under them
+      await expect(page.locator('.quick-card')).toHaveCount(10)
       // picked by kind, not by position: adding an editor to Settings → General must not break this
       const card = (kind: string) => page.locator(`.quick-card[data-kind="${kind}"]`)
-      await expect(card('docx')).toContainText('AI Docs')
-      await expect(card('xlsx')).toContainText('AI Sheets')
-      await expect(card('pptx')).toContainText('AI Slides')
-      await expect(card('md')).toContainText('AI Markdown')
-      await expect(card('html')).toContainText('AI HTML')
-      await expect(card('xmind')).toContainText('Mind Map')
-      await expect(card('drawio')).toContainText('Diagram')
-      await expect(card('whiteboard')).toContainText('Whiteboard')
-      await expect(card('hwp')).toContainText('AI HWP')
-      await expect(card('pdf')).toContainText('AI PDF')
-      await expect(card('pdfTools')).toContainText('PDF tools')
-      await expect(page.locator('.quick-card').last()).toContainText('Open Local File')
+      // the names carry no "AI": every editor has it
+      await expect(card('docx')).toHaveText('Docs')
+      await expect(card('xlsx')).toHaveText('Sheets')
+      await expect(card('pptx')).toHaveText('Slides')
+      await expect(card('md')).toHaveText('Markdown')
+      await expect(card('html')).toHaveText('HTML')
+      await expect(card('xmind')).toHaveText('Mind Map')
+      await expect(card('drawio')).toHaveText('Diagram')
+      await expect(card('whiteboard')).toHaveText('Whiteboard')
+      await expect(card('hwp')).toHaveText('HWP')
+      await expect(card('pdf')).toHaveText('PDF')
+      await expect(page.locator('.quick-card .ai-chip')).toHaveCount(0)
+      // the one filled button, and PDF tools as a text button beside it
+      await expect(page.locator('.quick-actions .quick-open')).toHaveText('Open file')
+      await expect(page.locator('.quick-actions [data-kind="pdfTools"]')).toContainText('PDF tools')
       // the agent is not a document to make: it sits in the sidebar, under Ask AI
       // and the project folders (decision 0088)
       const nav = page.locator('.sidebar-nav .nav-label')

@@ -86,7 +86,7 @@ test.describe('Whiteboard editor core workflows', () => {
         has: shell.locator('.quick-title', { hasText: /^Whiteboard$/ }),
       })
       await expect(card).toHaveCount(1)
-      await expect(card.locator('.quick-sub')).toHaveText('.whiteboard')
+      await expect(card).toHaveAttribute('data-tip', '.whiteboard')
 
       const before = new Set(app.windows())
       await card.click()

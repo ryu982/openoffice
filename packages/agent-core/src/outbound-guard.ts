@@ -149,12 +149,19 @@ export function guardOutbound(
     get systemPrompt() {
       return skill.systemPrompt
     },
+    get toolsOffSystemPrompt() {
+      return skill.toolsOffSystemPrompt
+    },
     get tools() {
       return on
         ? skill.tools
         : skill.tools.filter((t) => !isOutboundToolName(t.name, isLocalOnlyTool))
     },
+    get hideValidationFailureTools() {
+      return skill.hideValidationFailureTools
+    },
     buildContext: () => skill.buildContext?.() ?? '',
+    ...(skill.prepareToolInput ? { prepareToolInput: skill.prepareToolInput.bind(skill) } : {}),
     executeTool: (call, signal) => {
       const addresses = fetchedAddresses(call.input)
       // calls that stay on the PC run exactly as before, synchronously if they were

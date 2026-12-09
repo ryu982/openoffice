@@ -136,7 +136,10 @@ describe('where the setting applies', () => {
   it('draws home cards from the setting', () => {
     const home = src('../src/renderer/src/Home.tsx')
     expect(home).toMatch(/visibleHomeKinds\(homeKinds\)/)
-    expect(home).toMatch(/shownKinds\.map\(/)
+    // the format tiles come from the shown kinds; PDF tools is a text button beside [Open file]
+    expect(home).toMatch(/shownKinds\.filter\(/)
+    expect(home).toMatch(/tileKinds\.map\(/)
+    expect(home).toMatch(/shownKinds\.includes\('pdfTools'\)/)
     expect(home).not.toMatch(/NEW_ITEMS/)
   })
 })

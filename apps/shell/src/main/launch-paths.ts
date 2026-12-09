@@ -45,12 +45,11 @@ export const LAUNCHABLE_DOUBLE_EXTS = [
 ] as const
 
 /**
- * Files the suite imports but never claims: a `.mm` mind map belongs to the
- * programs that made it (FreeMind, Freeplane), and a legacy Word or PowerPoint
- * file (`.doc`, `.dot`, `.ppt`) opens as a converted copy, so no file
- * association names them. They reach the app the same ways as a draw.io picture.
+ * Formats the suite imports without registering an OS association: FreeMind,
+ * Freeplane, and ThinkWise mind maps, and legacy Word or PowerPoint.
+ * They reach the app the same ways as a draw.io picture.
  */
-export const LAUNCHABLE_UNCLAIMED_EXTS = ['mm', 'doc', 'dot', 'ppt'] as const
+export const LAUNCHABLE_UNCLAIMED_EXTS = ['mm', 'twd', 'doc', 'dot', 'ppt'] as const
 
 const SUPPORTED_LAUNCH_RE = new RegExp(
   `\\.(${[

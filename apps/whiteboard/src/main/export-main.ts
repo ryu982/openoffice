@@ -9,6 +9,9 @@ import { BrowserWindow, app, dialog, ipcMain, type WebContents } from 'electron'
 import { configuredDefaultSaveDir, showSaveDialogWithMemory } from '@genoffice/electron-utils'
 import { atomicWriteFile } from '@genoffice/electron-utils/atomic-write'
 import {
+  ensurePrintLayoutIpc,
+  imageSaveDialogSpec,
+  LABEL_SPEC_FILE_NAME,
   registerPrintLayoutIpc,
   type PrintLayoutInvokeEvent,
 } from '@genoffice/electron-utils/print-arranged'
@@ -251,6 +254,11 @@ export function registerWhiteboardExportIpc(
     },
   )
 
+  ensurePrintLayoutIpc({
+    ipcMain,
+    labelSpecPath: () => join(app.getPath('userData'), LABEL_SPEC_FILE_NAME),
+  })
+
   registerPrintLayoutIpc<WhiteboardPrintJob>('whiteboard', {
     ipcMain,
     buildJobPdf: async (_event, editor) => {
@@ -265,5 +273,18 @@ export function registerWhiteboardExportIpc(
         event.sender as unknown as WebContents,
         printJobOf(editor)?.title ?? '',
       ),
+    pickImageSavePath: async (event, editor, image) => {
+      const contents = event.sender as unknown as WebContents
+      const file = filePathOf(contents.id)
+      const dir = file ? dirname(file) : configuredDefaultSaveDir(app)
+      const base = safeFileNameBase(printJobOf(editor)?.title ?? '') || tm('untitled')
+      const spec = imageSaveDialogSpec(base, image)
+      const picked = await showSaveDialogWithMemory(dialog, parentOf(contents), {
+        title: tm('dlgExportTitle'),
+        defaultPath: join(dir, spec.defaultFileName),
+        filters: spec.filters,
+      })
+      return picked.canceled || !picked.filePath ? null : picked.filePath
+    },
   })
 }

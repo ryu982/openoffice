@@ -86,6 +86,7 @@ export const AI_CHANNELS = {
   stream: 'ai:stream',
   streamChunk: 'ai:stream-chunk',
   streamCancel: 'ai:stream-cancel',
+  toolCancel: 'ai:tool-cancel',
   webSearch: 'ai:web-search',
   readUrl: 'ai:read-url',
 } as const
@@ -380,8 +381,9 @@ export interface WhiteboardAiApi {
   readAttachment(path: string, offset?: number, maxChars?: number): Promise<AttachmentReadResult>
   readAttachmentImage(path: string): Promise<AttachmentImageResult>
   savePastedImage(bytes: Uint8Array, mime: string): Promise<AttachmentMeta | null>
-  webSearch(query: string, maxResults?: number): Promise<unknown>
-  readUrl(url: string, offset?: number): Promise<unknown>
+  webSearch(query: string, maxResults?: number, callId?: string): Promise<unknown>
+  readUrl(url: string, offset?: number, callId?: string): Promise<unknown>
+  cancelToolCall?(callId: string): Promise<void>
   imageSearch(query: string): Promise<unknown>
   generateImage(op: { prompt: string; aspectRatio?: string; model?: string }): Promise<unknown>
   fetchImage(url: string): Promise<{ base64: string; mime: string } | null>

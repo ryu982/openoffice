@@ -11,6 +11,8 @@ export interface AiWorkStep {
   readonly isError?: boolean | undefined
   /** Truncated tool output shown when the step is expanded */
   readonly output?: string | undefined
+  /** Hide intermediate retry failures from the normal step timeline */
+  readonly hiddenFromSteps?: boolean | undefined
 }
 
 export interface AiWorkStepsProps<T extends AiWorkStep = AiWorkStep> {
@@ -22,6 +24,10 @@ export interface AiWorkStepsProps<T extends AiWorkStep = AiWorkStep> {
   readonly hasDetail?: ((step: T, index: number) => boolean) | undefined
   /** Custom detail renderer for an expanded step; falls back to monospace output */
   readonly renderDetail?: ((step: T, index: number) => React.ReactNode) | undefined
+  /** Whether the overall run ended in error; reveals hidden steps by default when true */
+  readonly isError?: boolean | undefined
+  /** Control whether hidden steps are revealed on error (or as a shorthand when isError is omitted) */
+  readonly showHiddenOnError?: boolean | undefined
 }
 
 function StepStatusIcon({ status }: { readonly status: 'running' | 'done' | 'error' }) {
@@ -41,11 +47,22 @@ export function AiWorkSteps<T extends AiWorkStep = AiWorkStep>({
   summaryLabel,
   hasDetail,
   renderDetail,
+  isError,
+  showHiddenOnError,
 }: AiWorkStepsProps<T>): React.JSX.Element | null {
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
 
-  if (steps.length === 0) return null
+  const revealHidden =
+    isError !== undefined ? isError && showHiddenOnError !== false : showHiddenOnError === true
+
+  const visibleEntries = revealHidden
+    ? steps.map((step, originalIndex) => ({ step, originalIndex }))
+    : steps.flatMap((step, originalIndex) =>
+        step.hiddenFromSteps === true ? [] : [{ step, originalIndex }],
+      )
+
+  if (visibleEntries.length === 0) return null
 
   const toggleStep = (index: number) => {
     setExpanded((prev) => {
@@ -56,8 +73,8 @@ export function AiWorkSteps<T extends AiWorkStep = AiWorkStep>({
     })
   }
 
-  const anyRunning = steps.some((step) => step.running === true)
-  const anyError = steps.some((step) => step.isError === true)
+  const anyRunning = visibleEntries.some(({ step }) => step.running === true)
+  const anyError = visibleEntries.some(({ step }) => step.isError === true)
   const open = userOpen ?? anyRunning
   const summaryStatus: 'running' | 'done' | 'error' = anyRunning
     ? 'running'
@@ -68,9 +85,9 @@ export function AiWorkSteps<T extends AiWorkStep = AiWorkStep>({
     summaryLabel ??
     (anyRunning
       ? aiPanelText(lang, 'workingSteps')
-      : steps.length === 1
+      : visibleEntries.length === 1
         ? aiPanelText(lang, 'workedStepOne')
-        : aiPanelText(lang, 'workedSteps', { n: steps.length }))
+        : aiPanelText(lang, 'workedSteps', { n: visibleEntries.length }))
 
   return (
     <div className="ai-work-group">
@@ -90,17 +107,17 @@ export function AiWorkSteps<T extends AiWorkStep = AiWorkStep>({
       </button>
       <div className={`ai-work-group-body${open ? ' open' : ''}`}>
         <div className="ai-work-group-body-inner">
-          {steps.map((step, index) => {
+          {visibleEntries.map(({ step, originalIndex }) => {
             const canExpand =
-              !step.running && (hasDetail ? hasDetail(step, index) : Boolean(step.output))
-            const isOpen = expanded.has(index)
+              !step.running && (hasDetail ? hasDetail(step, originalIndex) : Boolean(step.output))
+            const isOpen = expanded.has(originalIndex)
             const status: 'running' | 'done' | 'error' = step.running
               ? 'running'
               : step.isError
                 ? 'error'
                 : 'done'
             return (
-              <div key={index} className="ai-step-row">
+              <div key={originalIndex} className="ai-step-row">
                 <span className={`ai-step-icon ${status}`} aria-hidden="true">
                   <StepStatusIcon status={status} />
                 </span>
@@ -111,7 +128,7 @@ export function AiWorkSteps<T extends AiWorkStep = AiWorkStep>({
                       className="ai-step-title clickable"
                       data-tip={step.name}
                       aria-expanded={isOpen}
-                      onClick={() => toggleStep(index)}
+                      onClick={() => toggleStep(originalIndex)}
                     >
                       {step.summary}
                     </button>
@@ -123,7 +140,7 @@ export function AiWorkSteps<T extends AiWorkStep = AiWorkStep>({
                   {canExpand && isOpen && (
                     <div className="ai-step-detail">
                       {renderDetail ? (
-                        renderDetail(step, index)
+                        renderDetail(step, originalIndex)
                       ) : (
                         <div className="ai-tool-output">
                           <div className="ai-tool-output-pre">{step.output}</div>

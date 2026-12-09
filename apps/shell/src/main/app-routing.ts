@@ -12,8 +12,8 @@ const XLSX_RE = /\.(xlsx|xlsm|xls|csv|tsv|ods)$/i
 const PPTX_RE = /\.pptx$/i
 const PDF_RE = /\.pdf$/i
 const HTML_RE = /\.html?$/i
-// XMind maps, and a FreeMind / Freeplane map imported as a new map
-const MINDMAP_RE = /\.(xmind|mm)$/i
+// XMind maps and formats imported as a new map
+const MINDMAP_RE = /\.(xmind|mm|twd)$/i
 const HWP_RE = /\.hwpx?$/i
 const EPUB_RE = /\.epub$/i
 // draw.io diagrams, and a Visio drawing imported as a new diagram. A draw.io
