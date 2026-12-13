@@ -47,11 +47,7 @@ import {
   windowMcpUsableServers,
   toolStepLabel,
 } from '@genoffice/agent-core'
-import type {
-  AiSettings,
-  AiSubscriptionProviderId,
-  AiSubscriptionUsage,
-} from '@genoffice/ai-provider/browser'
+import type { AiSettings, AiProviderId, AiSubscriptionUsage } from '@genoffice/ai-provider/browser'
 import { chatOnlyProviderSelected, localModelCapabilities } from '@genoffice/ai-provider/browser'
 import {
   AiComposer,
@@ -941,6 +937,8 @@ export function AiPanel({
         ...panelProjectSkill({ run: projectPanel.chat.run, lang: () => langRef.current }),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
+      // edits undoing each other (insert then delete the same block) bring the document back to an earlier state
+      documentState: () => JSON.stringify(depsRef.current.getSnapshot()),
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => patchLast({ text }),
@@ -1376,8 +1374,7 @@ export function AiPanel({
       : NO_SKILL_USE
 
   /** "Continue with …" on a blocked run: that provider becomes the selection, then the request reruns */
-  const continueWith = (provider: AiSubscriptionProviderId): void =>
-    sendGate.continueWith(provider, retry)
+  const continueWith = (provider: AiProviderId): void => sendGate.continueWith(provider, retry)
 
   // keep the scope chip & queue rows in sync with the editor selection/content
   useEffect(() => {
@@ -1719,6 +1716,7 @@ export function AiPanel({
                   kind={blocked.kind}
                   provider={blocked.provider}
                   resetsAt={blocked.resetsAt}
+                  freeCode={blocked.freeCode}
                   message={entry.text}
                   settings={aiSettings ?? {}}
                   // the continue button belongs to the run that just stopped, not to older replies

@@ -5,9 +5,12 @@ import {
   AI_PROVIDERS,
   AI_SEARCH_PROVIDERS,
   FREE_AI_IPC_CHANNELS,
+  FREE_PARTNER_IPC_CHANNELS,
   SUBSCRIPTION_IPC_CHANNELS,
   freeAiConnectResultOf,
   freeAiQuotaOf,
+  freePartnerEnableResultOf,
+  freePartnerStatusOf,
   getProviderAdapter,
 } from '@genoffice/ai-provider/browser'
 import type {
@@ -24,6 +27,7 @@ import { ACP_TOOL_BRIDGE_KEY } from '@genoffice/electron-utils/acp-tool-channels
 import { acpToolBridge } from '@genoffice/electron-utils/acp-tool-bridge'
 import { userSkillsBridge } from '@genoffice/electron-utils/user-skills-bridge'
 import { APP_CHOICE_BRIDGE_KEY, appChoiceBridge } from '@genoffice/electron-utils/app-choice-bridge'
+import { FREE_SOLAR_BRIDGE_KEY, freeSolarBridge } from '@genoffice/electron-utils/free-solar-bridge'
 import { VERSION_TIMELINE_BRIDGE_KEY } from '@genoffice/electron-utils/version-timeline-channels'
 import { versionTimelineBridge } from '@genoffice/electron-utils/version-timeline-bridge'
 import {
@@ -33,6 +37,7 @@ import {
 import { USER_SKILLS_BRIDGE_KEY } from '@genoffice/electron-utils/user-skills-channels'
 import type { UpdateUiState } from '../shared/update-api'
 import { normalizeAiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
+import { normalizeDocZoom } from '@genoffice/ui/doc-zoom-pref'
 import type {
   AuthorNameSetting,
   DefaultAppStatus,
@@ -324,6 +329,16 @@ const homeApi: HomeApi = {
   async removeRecent(paths) {
     await ipcRenderer.invoke(HOME_CHANNELS.removeRecent, paths)
   },
+  recentFileSettings: () => ipcRenderer.invoke(HOME_CHANNELS.recentFileSettings),
+  setRecentFileSetting: (key, enabled) =>
+    ipcRenderer.invoke(HOME_CHANNELS.setRecentFileSetting, key, enabled),
+  clearRecentFiles: () => ipcRenderer.invoke(HOME_CHANNELS.clearRecentFiles),
+  onRecentFilesChanged: (handler) => {
+    const listener = (_event: IpcRendererEvent, settings: Parameters<typeof handler>[0]) =>
+      handler(settings)
+    ipcRenderer.on(HOME_CHANNELS.recentFilesChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.recentFilesChanged, listener)
+  },
   async unstarPaths(paths) {
     await ipcRenderer.invoke(HOME_CHANNELS.unstarPaths, paths)
   },
@@ -551,6 +566,20 @@ const homeApi: HomeApi = {
   async setAiPanelPrefs(patch) {
     return normalizeAiPanelPrefs(await ipcRenderer.invoke(HOME_CHANNELS.setAiPanelPrefs, patch))
   },
+  async getDocDefaultZoom() {
+    return normalizeDocZoom(await ipcRenderer.invoke(HOME_CHANNELS.getDocDefaultZoom))
+  },
+  async setDocDefaultZoom(percent) {
+    return normalizeDocZoom(await ipcRenderer.invoke(HOME_CHANNELS.setDocDefaultZoom, percent))
+  },
+  async getUiScale() {
+    const value: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getUiScale)
+    return typeof value === 'number' ? value : 1
+  },
+  async setUiScale(scale) {
+    const value: unknown = await ipcRenderer.invoke(HOME_CHANNELS.setUiScale, scale)
+    return typeof value === 'number' ? value : 1
+  },
   async getDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getDefaultSaveDir)
     return typeof result === 'string' ? result : ''
@@ -712,6 +741,22 @@ const homeApi: HomeApi = {
   },
   async openFreeAiKeyPage(provider) {
     await ipcRenderer.invoke(FREE_AI_IPC_CHANNELS.openKeyPage, { provider })
+  },
+  async enableFreeSolar() {
+    return freePartnerEnableResultOf(await ipcRenderer.invoke(FREE_PARTNER_IPC_CHANNELS.enable))
+  },
+  async disableFreeSolar() {
+    return freePartnerStatusOf(await ipcRenderer.invoke(FREE_PARTNER_IPC_CHANNELS.disable))
+  },
+  async getFreeSolarStatus(refresh) {
+    return freePartnerStatusOf(
+      await ipcRenderer.invoke(FREE_PARTNER_IPC_CHANNELS.status, { refresh: refresh === true }),
+    )
+  },
+  onFreeSolarChanged(handler) {
+    const listener = (_event: IpcRendererEvent, raw: unknown) => handler(freePartnerStatusOf(raw))
+    ipcRenderer.on(FREE_PARTNER_IPC_CHANNELS.changed, listener)
+    return () => ipcRenderer.removeListener(FREE_PARTNER_IPC_CHANNELS.changed, listener)
   },
 }
 
@@ -1194,6 +1239,8 @@ contextBridge.exposeInMainWorld('aiOfficeMobileStore', mobileStoreApi)
 
 // Which editors are on and whether AI is on; the running AI job count and "stop all"
 // (EditorChoiceApi in ../shared/editor-choice)
+// Solar Free: where it stands and the person's own Upstage key, for the model chip and the AI pane
+contextBridge.exposeInMainWorld(FREE_SOLAR_BRIDGE_KEY, freeSolarBridge())
 contextBridge.exposeInMainWorld(APP_CHOICE_BRIDGE_KEY, appChoiceBridge())
 
 // Home's launch recovery list (crash recovery spec 6): the rows the main

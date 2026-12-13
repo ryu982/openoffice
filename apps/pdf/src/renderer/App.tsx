@@ -29,10 +29,14 @@ import {
 } from './annotation-catalog'
 import {
   OcrTextLayer,
+  collectOcrBakeInserts,
+  createOcrIdleGate,
+  hasOcrBakeInserts,
   renderPageForOcr,
   runAutoOcr,
   type AutoOcrResult,
   type AutoOcrStop,
+  type OcrBakeCache,
   type OcrPageData,
   type OcrWord,
 } from './ocr-layer'
@@ -156,13 +160,15 @@ import {
 } from './page-selection'
 import type { PageSelection } from './page-selection'
 import {
+  coverRowSpacing,
+  coverSpreadWidths,
   rowOfVisIdx,
   spreadAnchorScrollTop,
   spreadRows,
   spreadSwitchAnchor,
   stepPage,
 } from './spread'
-import type { SpreadAnchor, SpreadSwitch } from './spread'
+import type { SpreadAnchor, SpreadLayout, SpreadSwitch } from './spread'
 import {
   captureViewState,
   captureZoomAnchor,
@@ -185,7 +191,13 @@ import {
 } from './heading-outline'
 import { printPdf } from './print'
 import { PrintDialog } from './PrintDialog'
-import { jobPageSizes, pickedVisiblePages, routePrint } from './print-route'
+import {
+  jobPageSizes,
+  pickedVisiblePages,
+  printPasswordErrorKey,
+  routePrint,
+  shouldClosePrintDialog,
+} from './print-route'
 import { readFileBytes } from './file-bytes'
 import { mayChangeProtection } from './protection-gate'
 import { PasswordDialog } from './PasswordDialog'
@@ -281,6 +293,7 @@ import { buildStamps } from './stamps'
 import type { HeaderFooterConfig, WatermarkConfig } from './stamps'
 import { aiReadOnlyPages, createSearchIndexCache, searchInIndex } from './search'
 import type { SearchIndex, SearchMatch } from './search'
+import { matchCssBounds, matchScrollTarget, rowPageLeft, type PageOffset } from './search-scroll'
 import { mapDocFont, type DocFontStyle } from './doc-font'
 import { groupPageBlocks, reflowOverflows, splitBlockLines, type TextBlock } from './text-block'
 import {
@@ -410,6 +423,8 @@ import {
   saveDefaultView,
   openingView,
   clampScale,
+  loadSeparateCover,
+  saveSeparateCover,
 } from './view-config'
 import type { PageSize, FitMode, DefaultView } from './view-config'
 import { useVisibleSet, PdfPage, MarkupOverlay } from './PdfPage'
@@ -536,6 +551,7 @@ import {
   IconLink,
   IconNight,
   IconSpread,
+  IconSpreadCover,
   IconSinglePage,
   IconWatermark,
   IconProps,
@@ -811,6 +827,8 @@ export default function App() {
     `${lang}:${collapse.density}:${aiOn ? 1 : 0}`,
   )
   const [spread, setSpread] = useState<1 | 2>(1)
+  const [separateCover, setSeparateCover] = useState(loadSeparateCover)
+  const layout: SpreadLayout = spread === 2 && separateCover ? 'cover' : spread
   // side-by-side translation view; the revision rebuilds its tree after a save
   const [bilingualOn, setBilingualOn] = useState(false)
   // the side-by-side translation view is an AI view: it closes when AI is turned off
@@ -1618,10 +1636,10 @@ export default function App() {
   const visListOf = (ord: number[] | null) =>
     (ord ?? allSizes.map((_, i) => i)).filter((i) => !deletedRef.current.has(i))
 
-  const rows = useMemo(() => spreadRows(visList, spread), [visList, spread])
+  const rows = useMemo(() => spreadRows(visList, layout), [visList, layout])
 
   /** Visible position → row index */
-  const rowOfVis = useCallback((visIdx: number) => rowOfVisIdx(visIdx, spread), [spread])
+  const rowOfVis = useCallback((visIdx: number) => rowOfVisIdx(visIdx, layout), [layout])
   const fileName = filePath.split(/[\\/]/).pop() ?? filePath
 
   const rotDelta = useCallback(
@@ -1651,26 +1669,16 @@ export default function App() {
   pageGeomRef.current = pageGeom
   /** Paper patches over a scanned page's words, per page (see scan-edit.ts) */
   const scanPatches = useMemo(() => scanPatchRects(imageEdits), [imageEdits])
-  /** the auto-OCR's words as white text inserts: baked into every save while the
-      recognition data is in the session (the post-save reload finds a text layer,
-      so the pass never re-runs and the bake never doubles). It must stay below
-      pageGeomRef: the memo runs during render, and reading the ref before its
-      declaration threw as soon as the first scanned page was recognized. */
-  const ocrBakeInserts = useMemo(() => {
-    const out: LocalTextInsert[] = []
-    for (const [origIdx, data] of ocrPages) {
-      const geom = pageGeomRef.current(origIdx)
-      if (!geom) continue
-      // words the reader erased or moved (under a pending scan patch) are gone from
-      // the picture; baking them would leave the old text searchable
-      const covers = scanPatches.get(origIdx) ?? []
-      const words = data.words.filter((w) => !coveredByScanPatch(w.rect, covers))
-      for (const input of buildOcrBakeInserts(origIdx, words, geom)) {
-        out.push({ id: `ocr-bake-${origIdx}-${out.length}`, input })
-      }
-    }
-    return out
-  }, [ocrPages, scanPatches])
+  /** Per-page cache for invisible OCR text inserts, computed lazily on save
+      (never during render) so background OCR does not pay O(N^2) rebuilds. */
+  const ocrBakeCacheRef = useRef<OcrBakeCache>(new Map())
+  /** Visible pages currently mid-render for the active doc, and latest scroll time,
+      so background OCR yields while the viewport is drawing or scrolling. */
+  const activePageRendersRef = useRef<{ doc: PDFDocumentProxy | null; pages: Set<number> }>({
+    doc: null,
+    pages: new Set(),
+  })
+  const lastScrollAtRef = useRef(0)
   /** Current original page index, readable without rebinding the OCR pass on scroll */
   const currentOrigIdxRef = useRef(0)
   currentOrigIdxRef.current = visList[currentPage - 1] ?? 0
@@ -1713,6 +1721,18 @@ export default function App() {
   } | null>(null)
   const pageRenderState = useCallback(
     (renderedDoc: PDFDocumentProxy, pageNo: number, pending: boolean) => {
+      const active = activePageRendersRef.current
+      if (active.doc !== renderedDoc) {
+        if (pending) {
+          active.doc = renderedDoc
+          active.pages.clear()
+          active.pages.add(pageNo)
+        }
+      } else if (pending) {
+        active.pages.add(pageNo)
+      } else {
+        active.pages.delete(pageNo)
+      }
       const wait = postSaveRenderWaitRef.current
       if (!wait || wait.doc !== renderedDoc) return
       if (pending) {
@@ -2353,11 +2373,24 @@ export default function App() {
     [dispSize],
   )
 
+  const coverWidthsFor = useCallback(
+    (forRows: number[][]) => coverSpreadWidths(forRows, (i) => dispSize(i).width),
+    [dispSize],
+  )
+  const coverWidths = useMemo(
+    () => (layout === 'cover' ? coverWidthsFor(rows) : null),
+    [layout, rows, coverWidthsFor],
+  )
+  const coverSlots: [number, number] | null = coverWidths && [
+    Math.floor(coverWidths[0] * scale),
+    Math.floor(coverWidths[1] * scale),
+  ]
+
   /** Cumulative row-top offset (with gaps), shared by scroll positioning and current-page calc */
   const rowTop = useCallback(
     (rowIdx: number) => {
       let y = PAGE_GAP
-      for (let i = 0; i < rowIdx; i++) y += rowSize(rows[i]!).height * scale + PAGE_GAP
+      for (let i = 0; i < rowIdx; i++) y += Math.floor(rowSize(rows[i]!).height * scale) + PAGE_GAP
       return y
     },
     [rows, rowSize, scale],
@@ -2490,7 +2523,7 @@ export default function App() {
 
   /** Scale the current fit mode gives `forRows`, or null with no fit mode */
   const fitScaleFor = useCallback(
-    (forRows: number[][]): number | null => {
+    (forRows: number[][], forLayout: SpreadLayout): number | null => {
       const mode = fitModeRef.current
       const el = scrollRef.current
       if (!mode || !el || forRows.length === 0) return null
@@ -2502,23 +2535,25 @@ export default function App() {
         SCROLL_PAD * 2 -
         (noteMarginOn ? NOTE_MARGIN_W + PAGE_GAP : 0) -
         bilingual.extraWidth
+      const cover = forLayout === 'cover' ? coverWidthsFor(forRows) : null
+      const widthScale = cover ? (availW - PAGE_GAP) / (cover[0] + cover[1]) : availW / maxW
       return mode === 'width'
-        ? clampScale(availW / maxW)
+        ? clampScale(widthScale)
         : clampScale(
             Math.min(
-              availW / maxW,
+              widthScale,
               (el.clientHeight - PAGE_GAP * 2) / Math.max(...dims.map((s) => s.height)),
             ),
           )
     },
-    [rowSize, noteMarginOn, bilingual.extraWidth],
+    [rowSize, noteMarginOn, bilingual.extraWidth, coverWidthsFor],
   )
   const recomputeFit = useCallback(() => {
-    const next = fitScaleFor(rows)
+    const next = fitScaleFor(rows, layout)
     if (next === null) return
     anchorZoomScroll(next)
     setScale(next)
-  }, [rows, fitScaleFor, anchorZoomScroll])
+  }, [rows, layout, fitScaleFor, anchorZoomScroll])
 
   useEffect(() => {
     if (status !== 'ready') return
@@ -2636,28 +2671,34 @@ export default function App() {
     )
   /** Where the last switch left the view, so switching straight back returns to
    *  the same page rather than to the first page of its pair */
-  const lastSpreadSwitchRef = useRef<SpreadSwitch | null>(null)
+  const lastSpreadSwitchRef = useRef<(SpreadSwitch & { pages: number[] }) | null>(null)
   /** Every view-mode button goes through here: the same scrollTop means a different
    *  page once the rows are re-paired, so the spot is carried as a page instead. */
-  const applyViewMode = (next: { spread: 1 | 2; bilingual: boolean }) => {
+  const applyViewMode = (next: { spread: 1 | 2; bilingual: boolean }, cover = separateCover) => {
+    const nextLayout = next.spread === 2 && cover ? 'cover' : next.spread
     const el = scrollRef.current
-    if (next.spread !== spread && el) {
+    if (nextLayout !== layout && el) {
+      const last = lastSpreadSwitchRef.current
       spreadAnchorRef.current = spreadSwitchAnchor({
-        last: lastSpreadSwitchRef.current,
+        last: last?.pages === visList ? last : null,
         scrollTop: el.scrollTop,
         rowHeights: renderedRowHeights(el),
         gap: PAGE_GAP,
-        spread,
+        spread: layout,
         pageCount,
       })
       // Fit to the new rows in the same commit: the fit recompute would otherwise
       // move the spot through the zoom anchor, which works on unfloored sizes and
       // drifts tens of px by page ~250
-      const fit = fitScaleFor(spreadRows(visList, next.spread))
+      const fit = fitScaleFor(spreadRows(visList, nextLayout), nextLayout)
       if (fit !== null) setScale(fit)
     }
     setSpread(next.spread)
     setBilingualOn(next.bilingual)
+    if (cover !== separateCover) {
+      setSeparateCover(cover)
+      saveSeparateCover(cover)
+    }
   }
   // A layout effect, so the spot is back before the first paint of the new rows
   useLayoutEffect(() => {
@@ -2666,10 +2707,15 @@ export default function App() {
     spreadAnchorRef.current = null
     const el = scrollRef.current
     if (!el || rows.length === 0) return
-    el.scrollTop = spreadAnchorScrollTop(anchor, renderedRowHeights(el), PAGE_GAP, spread)
+    el.scrollTop = spreadAnchorScrollTop(anchor, renderedRowHeights(el), PAGE_GAP, layout)
     // read back: the document end may have clamped the write
-    lastSpreadSwitchRef.current = { anchor, spread, scrollTop: el.scrollTop }
-  }, [spread, rows])
+    lastSpreadSwitchRef.current = {
+      anchor,
+      spread: layout,
+      scrollTop: el.scrollTop,
+      pages: visList,
+    }
+  }, [layout, rows, visList])
 
   // ---- presentation (F5 / Ctrl+F5): the viewer alone in fullscreen ----
 
@@ -2711,6 +2757,22 @@ export default function App() {
     const onKey = (event: KeyboardEvent): void => {
       if (status !== 'ready') return
       const action = presentationKeyOf(event, presenting)
+      if (
+        presenting &&
+        (event.key === 'PageUp' || event.key === 'PageDown') &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey
+      ) {
+        const el = scrollRef.current
+        if (!el || rows.length === 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const row = rowOfVis(currentPage - 1) + (event.key === 'PageDown' ? 1 : -1)
+        el.scrollTop = rowTop(Math.min(Math.max(0, row), rows.length - 1)) - PAGE_GAP / 2
+        return
+      }
       if (!action) return
       event.preventDefault()
       if (action === 'exit') {
@@ -2722,7 +2784,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [status, presenting, enterPresent, exitPresent])
+  }, [status, presenting, enterPresent, exitPresent, currentPage, rowOfVis, rowTop, rows.length])
 
   useEffect(() => {
     if (!presenting) return
@@ -3288,7 +3350,11 @@ export default function App() {
     if (!doc) return
     const controller = new AbortController()
     ocrAbortRef.current = controller
-    setOcrRun({ done: 0, total: 0, stop: null })
+    const waitUntilIdle = createOcrIdleGate({
+      pendingVisibleRenders: () =>
+        activePageRendersRef.current.doc === doc ? activePageRendersRef.current.pages.size : 0,
+      lastScrollAt: () => lastScrollAtRef.current,
+    })
     void (async () => {
       let result: AutoOcrResult | null = null
       try {
@@ -3299,7 +3365,8 @@ export default function App() {
           signal: controller.signal,
           geom: (origIdx) => pageGeomRef.current(origIdx),
           render: renderPageForOcr,
-          ocrPage: (png) => window.pdfApi.ocrPage(png),
+          ocrPage: (image) => window.pdfApi.ocrPage(image),
+          beforeStep: waitUntilIdle,
           onPage: (origIdx, data) => {
             setOcrPages((prev) => new Map(prev).set(origIdx, data))
             // blocks clustered before the words were recognized are empty: redo them
@@ -3310,7 +3377,12 @@ export default function App() {
               return next
             })
           },
-          onProgress: (done, total) => setOcrRun({ done, total, stop: null }),
+          onProgress: (done, total) =>
+            setOcrRun((prev) =>
+              prev && prev.stop === null && prev.done === done && prev.total === total
+                ? prev
+                : { done, total, stop: null },
+            ),
         })
       } catch {
         // the document is gone or unreadable: nothing left to recognize
@@ -3319,7 +3391,7 @@ export default function App() {
       // A finished pass and a platform without an OCR engine are not worth a
       // toast; a user cancel is, and it says how far the pass got
       setOcrRun(
-        result && result.stop === 'cancelled'
+        result && result.stop === 'cancelled' && result.total > 0
           ? {
               done: result.done,
               total: result.total,
@@ -3331,6 +3403,7 @@ export default function App() {
   }, [doc, searchIndexCache])
 
   useEffect(() => {
+    ocrBakeCacheRef.current.clear()
     setOcrPages(new Map())
     setOcrRun(null)
     if (!doc || sizes.length !== doc.numPages) return
@@ -3446,9 +3519,9 @@ export default function App() {
 
   useEffect(() => {
     if (!searchOpen || !searchQuery.trim()) {
-      setSearchMatches([])
-      setSearchAiPages([])
-      setSearchCur(0)
+      setSearchMatches((prev) => (prev.length === 0 ? prev : []))
+      setSearchAiPages((prev) => (prev.length === 0 ? prev : []))
+      setSearchCur((prev) => (prev === 0 ? prev : 0))
       return
     }
     let cancelled = false
@@ -3483,6 +3556,45 @@ export default function App() {
     [searchAiPages, deleted],
   )
 
+  const matchPageOffset = useCallback(
+    (visIdx: number, origIdx: number, el: HTMLElement): PageOffset => {
+      const pageEl = el.querySelector<HTMLElement>(`.pdf-page[data-page="${origIdx}"]`)
+      if (pageEl) {
+        const pageRect = pageEl.getBoundingClientRect()
+        if (pageRect.width > 0 && pageRect.height > 0) {
+          const elRect = el.getBoundingClientRect()
+          return {
+            left: pageRect.left - (elRect.left + el.clientLeft) + el.scrollLeft,
+            top: pageRect.top - (elRect.top + el.clientTop) + el.scrollTop,
+          }
+        }
+      }
+      const rowIdx = rowOfVis(visIdx)
+      const row = rows[rowIdx] ?? [origIdx]
+      const colIdx = Math.max(0, row.indexOf(origIdx))
+      const rowWidths = row.map((i) => Math.floor(dispSize(i).width * scale))
+      const slots: [number, number] | null = coverWidths && [
+        Math.floor(coverWidths[0] * scale),
+        Math.floor(coverWidths[1] * scale),
+      ]
+      const coverSpacing = slots ? coverRowSpacing(rowWidths, rowIdx, slots, PAGE_GAP) : undefined
+      const extraWidth = bilingual.extraWidth + (noteMarginOn ? NOTE_MARGIN_W + PAGE_GAP : 0)
+      return {
+        left: rowPageLeft({
+          rowWidths,
+          colIdx,
+          coverSpacing,
+          gap: PAGE_GAP,
+          extraWidth,
+          scrollPad: SCROLL_PAD,
+          clientWidth: el.clientWidth,
+        }),
+        top: pageTop(visIdx),
+      }
+    },
+    [rowOfVis, rows, dispSize, scale, coverWidths, bilingual.extraWidth, noteMarginOn, pageTop],
+  )
+
   const gotoMatch = useCallback(
     (idx: number) => {
       const m = activeMatches[idx]
@@ -3490,10 +3602,19 @@ export default function App() {
       if (!m || !el) return
       const visIdx = visList.indexOf(m.pageIndex)
       if (visIdx < 0) return
-      const box = pdfRectToCss(pageGeom(m.pageIndex), m.rects[0] ?? [0, 0, 0, 0], scale)
-      el.scrollTop = Math.max(0, pageTop(visIdx) + box.top - el.clientHeight * 0.35)
+      const box = matchCssBounds(pageGeom(m.pageIndex), m.rects, scale)
+      const next = matchScrollTarget(box, matchPageOffset(visIdx, m.pageIndex, el), {
+        scrollLeft: el.scrollLeft,
+        scrollTop: el.scrollTop,
+        clientWidth: el.clientWidth,
+        clientHeight: el.clientHeight,
+        scrollWidth: el.scrollWidth >= el.clientWidth ? el.scrollWidth : undefined,
+        scrollHeight: el.scrollHeight >= el.clientHeight ? el.scrollHeight : undefined,
+      })
+      if (next.scrollTop !== el.scrollTop) el.scrollTop = next.scrollTop
+      if (next.scrollLeft !== el.scrollLeft) el.scrollLeft = next.scrollLeft
     },
-    [activeMatches, visList, pageGeom, scale, pageTop],
+    [activeMatches, visList, pageGeom, scale, matchPageOffset],
   )
 
   // Scroll to the current match on new results or position changes (unrelated changes like zoom don't re-scroll)
@@ -3508,7 +3629,9 @@ export default function App() {
   const searchStep = (dir: 1 | -1) => {
     const n = activeMatches.length
     if (n === 0) return
-    setSearchCur((searchCurClamped + dir + n) % n)
+    const next = (searchCurClamped + dir + n) % n
+    if (next === searchCurClamped) gotoMatch(next)
+    else setSearchCur(next)
   }
 
   const openSearch = () => {
@@ -6117,7 +6240,12 @@ export default function App() {
     textEdits: edits.map((e) => e.input),
     textInserts: [
       ...textInserts.map((insert) => insert.input),
-      ...ocrBakeInserts.map((insert) => insert.input),
+      ...collectOcrBakeInserts(
+        ocrPages,
+        scanPatches,
+        (i) => pageGeomRef.current(i),
+        ocrBakeCacheRef.current,
+      ),
     ],
     imageEdits: imageEdits.map((e) => e.input),
     staticFormFills,
@@ -6189,7 +6317,7 @@ export default function App() {
       edits !== textEdits ||
       noteFlush.drawings !== drawings ||
       noteFlush.noteEdits !== noteEdits ||
-      ocrBakeInserts.length > 0
+      hasOcrBakeInserts(ocrPages, scanPatches)
     if (!anythingToSave || !filePath) return Promise.resolve(!anythingToSave)
     // Writing a protection with no owner password would hand ownership to
     // anyone, so a protection change with both passwords empty is refused. An
@@ -8821,20 +8949,23 @@ export default function App() {
         printAbortRef.current = controller
         try {
           const data = await readFileBytes(window.pdfApi, filePath)
-          const pdoc = await getDocument({ data, ...DOC_OPTS }).promise
+          const task = getDocument({ data, password: passwordRef.current, ...DOC_OPTS })
           try {
+            const pdoc = await task.promise
             await printPdf(pdoc, pages, {
               includeAnnotations,
               signal: controller.signal,
               onProgress: (done, total) => setPrintProgress({ done, total }),
             })
           } finally {
-            void pdoc.loadingTask.destroy()
+            void task.destroy()
           }
         } catch (err) {
           // A cancelled preparation prints nothing and is not an error
           if (!controller.signal.aborted) {
-            opFailed(err instanceof Error ? err.message : String(err))
+            const key = printPasswordErrorKey(err)
+            if (key) showNotice(t(key))
+            else opFailed(err instanceof Error ? err.message : String(err))
           }
         } finally {
           printAbortRef.current = null
@@ -8866,19 +8997,21 @@ export default function App() {
     path: filePath,
     pages,
     includeAnnotations: printAnnots,
+    password: passwordRef.current,
   })
 
-  const printLayoutFailureText = (failure: { error: string; code?: PrintLayoutErrorCode }) =>
-    failure.code
-      ? printLayoutIssueText(lang, { code: failure.code, message: failure.error })
-      : failure.error === PDF_PRINT_SAVE_RESTRICTED
-        ? t('printSaveRestricted')
-        : failure.error
+  const printLayoutFailureText = (failure: { error: string; code?: PrintLayoutErrorCode }) => {
+    const key = printPasswordErrorKey(failure.error)
+    if (key) return t(key)
+    if (failure.code)
+      return printLayoutIssueText(lang, { code: failure.code, message: failure.error })
+    return failure.error === PDF_PRINT_SAVE_RESTRICTED ? t('printSaveRestricted') : failure.error
+  }
 
   /**
    * Arranged print or save (any layout option on): pending edits are saved
    * first, as for the current print, then the main process builds the job
-   * from the file. The dialog stays open with progress and closes once printed.
+   * from the file. The dialog stays open with progress and closes on success.
    */
   const runArrangedJob = async (
     kind: 'print' | 'save' | 'save-images',
@@ -8914,14 +9047,18 @@ export default function App() {
         }
       })
       if (result && !result.ok && !('aborted' in result)) {
-        setPrintJob({ progress: null, error: printLayoutFailureText(result) })
+        const error = printLayoutFailureText(result)
+        if (printDlg) setPrintJob({ progress: null, error })
+        else {
+          setPrintJob(PRINT_JOB_IDLE)
+          showNotice(error)
+        }
         return
       }
       setPrintJob(PRINT_JOB_IDLE)
-      // closing the system print dialog keeps this one open
-      if (kind === 'print' && result?.ok && !('canceled' in result && result.canceled)) {
-        setPrintDlg(false)
-      }
+      if (shouldClosePrintDialog(result)) setPrintDlg(false)
+    } catch (err) {
+      setPrintJob({ progress: null, error: err instanceof Error ? err.message : String(err) })
     } finally {
       stopProgress()
       printBusyRef.current = false
@@ -8962,7 +9099,12 @@ export default function App() {
         bridge.preview({ options, editor: printLayoutEditor(pages ?? null) }),
       )
       if (!result) throw new Error('saving the pending edits failed')
-      if (!result.ok) throw new Error('aborted' in result ? 'canceled' : result.error)
+      if (!result.ok) {
+        if ('aborted' in result) throw new Error('canceled')
+        const error = printLayoutFailureText(result)
+        if (!signal.aborted && printPasswordErrorKey(result.error)) showNotice(error)
+        throw new Error(error)
+      }
       return result.faces.map((face) => face.png)
     } finally {
       signal.removeEventListener('abort', onAbort)
@@ -8991,7 +9133,13 @@ export default function App() {
       longSidePx,
       ...(overlays ? { overlays } : {}),
     })
-    if (!result.ok) throw new Error('aborted' in result ? 'canceled' : result.error)
+    signal.throwIfAborted()
+    if (!result.ok) {
+      if ('aborted' in result) throw new Error('canceled')
+      const error = printLayoutFailureText(result)
+      if (printPasswordErrorKey(result.error)) showNotice(error)
+      throw new Error(error)
+    }
     return { totalFaces: result.totalFaces, faceSizes: result.faceSizes, faces: result.faces }
   }
 
@@ -10085,7 +10233,7 @@ export default function App() {
           el.scrollTop += action.delta
           break
         case 'stepPage': {
-          const target = stepPage(visList, spread, currentPage, action.dir)
+          const target = stepPage(visList, layout, currentPage, action.dir)
           scrollToPage(target)
           if (inThumbs) {
             const thumbEl = thumbsRef.current?.querySelector<HTMLElement>(
@@ -10796,6 +10944,20 @@ export default function App() {
           <span className="rb-big-icon">{spread === 2 ? <IconSinglePage /> : <IconSpread />}</span>
           <span>{spread === 2 ? t('singlePage') : t('twoPage')}</span>
         </button>
+        {spread === 2 && (
+          <button
+            className={`rb-big${separateCover ? ' active' : ''}`}
+            data-tip={t('separateCover')}
+            aria-label={t('separateCover')}
+            aria-pressed={separateCover}
+            onClick={() => applyViewMode({ spread, bilingual: bilingualOn }, !separateCover)}
+          >
+            <span className="rb-big-icon">
+              <IconSpreadCover />
+            </span>
+            <span>{t('separateCover')}</span>
+          </button>
+        )}
         {aiOn && (
           <button
             className={`rb-big${bilingualOn ? ' active' : ''}`}
@@ -11997,6 +12159,37 @@ export default function App() {
             )}
             {ribbonTab === 'view' && (
               <>
+                <div className="ribbon-group">
+                  <div className="ribbon-group-items">
+                    <button
+                      type="button"
+                      className="rb-big"
+                      disabled={status !== 'ready'}
+                      data-tip={t('presentTip')}
+                      aria-keyshortcuts="F5"
+                      onClick={() => enterPresent(false)}
+                    >
+                      <span className="rb-big-icon">
+                        <svg
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="4" width="18" height="13" rx="1" />
+                          <path d="M10 8v5l5-2.5L10 8ZM12 17v3m-4 0h8" />
+                        </svg>
+                      </span>
+                      <span>{t('present')}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="ribbon-sep" />
                 {viewNavGroup}
                 <div className="ribbon-sep" />
                 {pageZoomGroup(true)}
@@ -12760,6 +12953,7 @@ export default function App() {
                 void runPageDrop(() => insertImagePages(anchor, files))
               }}
               onScroll={() => {
+                lastScrollAtRef.current = Date.now()
                 handleScroll()
                 setSelPopup(null)
                 setAskPop(null)
@@ -12792,9 +12986,16 @@ export default function App() {
                 // Comments margin geometry: pin anchors relative to the margin column,
                 // which sits one flex gap right of the row's pages
                 const rowWidths = row.map((i) => Math.floor(dispSize(i).width * scale))
-                const rowW = rowWidths.reduce((a, b) => a + b, 0) + PAGE_GAP * (row.length - 1)
+                const [startSpace, endSpace] = coverSlots
+                  ? coverRowSpacing(rowWidths, r, coverSlots, PAGE_GAP)
+                  : [0, 0]
+                const rowW =
+                  startSpace +
+                  rowWidths.reduce((a, b) => a + b, 0) +
+                  PAGE_GAP * (row.length - 1) +
+                  endSpace
                 const pageOffset = (i: number) =>
-                  rowWidths.slice(0, i).reduce((a, b) => a + b, 0) + PAGE_GAP * i
+                  startSpace + rowWidths.slice(0, i).reduce((a, b) => a + b, 0) + PAGE_GAP * i
                 const pinAnchor = (
                   pageIdxInRow: number,
                   geom: PageGeom,
@@ -12840,7 +13041,7 @@ export default function App() {
                     : null
                 return (
                   <div key={r} ref={setRowRef(r)} data-idx={r} className="pdf-row">
-                    {row.map((origIdx) => {
+                    {row.map((origIdx, i) => {
                       const size = dispSize(origIdx)
                       const geom = pageGeom(origIdx)
                       return (
@@ -12860,6 +13061,9 @@ export default function App() {
                             {
                               width: Math.floor(size.width * scale),
                               height: Math.floor(size.height * scale),
+                              marginInlineStart: i === 0 && startSpace ? startSpace : undefined,
+                              marginInlineEnd:
+                                i === row.length - 1 && endSpace ? endSpace : undefined,
                               '--scale-factor': scale,
                             } as CSSProperties
                           }
@@ -13825,20 +14029,19 @@ export default function App() {
                                   )}
                                 </div>
                               )}
-                              {(() => {
-                                const ocr = ocrPages.get(origIdx)
-                                if (!ocr) return null
-                                const covers = scanPatches.get(origIdx)
-                                const data = covers
-                                  ? {
-                                      ...ocr,
-                                      words: ocr.words.filter(
-                                        (w) => !coveredByScanPatch(w.rect, covers),
-                                      ),
-                                    }
-                                  : ocr
-                                return <OcrTextLayer data={data} geom={geom} scale={scale} />
-                              })()}
+                              {rowVisible &&
+                                (() => {
+                                  const ocr = ocrPages.get(origIdx)
+                                  if (!ocr) return null
+                                  return (
+                                    <OcrTextLayer
+                                      data={ocr}
+                                      geom={geom}
+                                      scale={scale}
+                                      covers={scanPatches.get(origIdx)}
+                                    />
+                                  )
+                                })()}
                               <MarkupOverlay
                                 markups={markups.filter((m) => m.pageIndex === origIdx)}
                                 geom={geom}

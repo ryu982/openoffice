@@ -16,8 +16,11 @@ import type {
   FreeAiConnectResult,
   FreeAiProviderId,
   FreeAiQuota,
+  FreePartnerEnableResult,
+  FreePartnerStatus,
 } from '@genoffice/ai-provider'
 import type { UpdateChannel, UpdateUiState } from './update-api'
+import type { RecentFileSettings } from './recent-file-settings'
 import type { KbFileInfo, KbReadPage, KbSearchHit } from '@genoffice/agent-core'
 import type { AiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
 import type { SlidesAiFonts } from '@genoffice/ui/slides-ai-fonts'
@@ -290,6 +293,10 @@ export interface HomeApi {
   newPdf(opts?: NewFileOpts): Promise<void>
   /** drop entries from the recent list (does not touch the files) */
   removeRecent(paths: string[]): Promise<void>
+  recentFileSettings(): Promise<RecentFileSettings>
+  setRecentFileSetting(key: keyof RecentFileSettings, enabled: boolean): Promise<RecentFileSettings>
+  clearRecentFiles(): Promise<void>
+  onRecentFilesChanged(handler: (settings: RecentFileSettings) => void): () => void
   /** unstar files in bulk (Starred view selection bar); the recents list and the files are untouched */
   unstarPaths(paths: string[]): Promise<void>
   /** reveal the file in Finder / Explorer */
@@ -383,6 +390,12 @@ export interface HomeApi {
   getAiPanelPrefs(): Promise<AiPanelPrefs>
   /** merge + persist; broadcasts 'app:ai-panel-prefs-changed' to all web contents */
   setAiPanelPrefs(patch: Partial<AiPanelPrefs>): Promise<AiPanelPrefs>
+  /** zoom (percent) every editor starts a document at; persisted as `docDefaultZoom` */
+  getDocDefaultZoom(): Promise<number>
+  setDocDefaultZoom(percent: number): Promise<number>
+  /** interface scale (1 = 100%), the same value as View → Interface Zoom */
+  getUiScale(): Promise<number>
+  setUiScale(scale: number): Promise<number>
   /** effective default save folder for new/untitled files (configured in userData/app-settings.json, falls back to <Documents>/GenOffice) */
   getDefaultSaveDir(): Promise<string>
   /** directory picker to change the default save folder; resolves to the new folder, or null when canceled or the pick was unusable */
@@ -491,6 +504,18 @@ export interface HomeApi {
   getFreeAiQuota(provider: FreeAiProviderId): Promise<FreeAiQuota | null>
   /** open the provider's page where a key is made */
   openFreeAiKeyPage(provider: FreeAiProviderId): Promise<void>
+  /**
+   * Turn free Solar on: the main process asks for its install token (with the
+   * proof of work when asked) and saves the switch only when that worked.
+   * The token itself never comes back here.
+   */
+  enableFreeSolar(): Promise<FreePartnerEnableResult>
+  /** turn free Solar off; the token is kept for the next time */
+  disableFreeSolar(): Promise<FreePartnerStatus>
+  /** where free Solar stands; `refresh` asks the service for today's quota */
+  getFreeSolarStatus(refresh?: boolean): Promise<FreePartnerStatus>
+  /** told whenever free Solar's state changes (a chat answer's quota, a stop) */
+  onFreeSolarChanged(handler: (status: FreePartnerStatus) => void): () => void
 }
 
 export interface AiCatalogEntry extends AiProviderMeta {
@@ -593,6 +618,10 @@ export const HOME_CHANNELS = {
   newHwp: 'home:new-hwp',
   newPdf: 'home:new-pdf',
   removeRecent: 'home:remove-recent',
+  recentFileSettings: 'home:recent-file-settings',
+  setRecentFileSetting: 'home:set-recent-file-setting',
+  clearRecentFiles: 'home:clear-recent-files',
+  recentFilesChanged: 'home:recent-files-changed',
   revealPath: 'home:reveal-path',
   renameFile: 'home:rename-file',
   duplicateFile: 'home:duplicate-file',
@@ -633,6 +662,10 @@ export const HOME_CHANNELS = {
   setAuthorName: 'home:set-author-name',
   getAiPanelPrefs: 'home:get-ai-panel-prefs',
   setAiPanelPrefs: 'home:set-ai-panel-prefs',
+  getDocDefaultZoom: 'home:get-doc-default-zoom',
+  setDocDefaultZoom: 'home:set-doc-default-zoom',
+  getUiScale: 'home:get-ui-scale',
+  setUiScale: 'home:set-ui-scale',
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',

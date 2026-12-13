@@ -14,6 +14,7 @@ import {
   clampAiCustomFontSize,
 } from '@genoffice/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide, AiPanelStart } from '@genoffice/ui'
+import { DEFAULT_DOC_ZOOM, DOC_ZOOM_PRESETS } from '@genoffice/ui/doc-zoom-pref'
 import { PRODUCT_CONTACT_EMAIL, PRODUCT_REPO_SLUG } from '@genoffice/i18n'
 import type { Lang } from '@genoffice/i18n'
 import type {
@@ -63,6 +64,7 @@ import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
 import { AiSection, SubscriptionSummary } from './SettingsAiSection'
 import { HomeKindsField } from './SettingsHomeKinds'
+import { RecentFilesSettingsField } from './SettingsRecentFiles'
 import { QuickLookField } from './SettingsQuickLook'
 import { SlidesFontsField } from './SettingsSlidesFonts'
 import { ResultStoreField } from './SettingsResultStore'
@@ -146,6 +148,9 @@ const DOC_THEME_OPTIONS = [
   { value: 'light', labelKey: 'themeLight' },
   { value: 'dark', labelKey: 'themeDark' },
 ] as const satisfies readonly { value: DocTheme; labelKey: StringKey }[]
+
+// Interface scale steps — the same presets as View → Interface Zoom (ui-scale.ts)
+const UI_SCALE_OPTIONS = [1, 1.1, 1.25, 1.5] as const
 
 const AI_FONT_SIZE_OPTIONS = [
   { value: 'default', labelKey: 'aiFontSizeDefault' },
@@ -1854,6 +1859,8 @@ export function SettingsModal({
   const [defaultAppBusy, setDefaultAppBusy] = useState(false)
   const [defaultAppFailed, setDefaultAppFailed] = useState(false)
   const [aiPrefs, setAiPrefs] = useState<AiPanelPrefs>(DEFAULT_AI_PANEL_PREFS)
+  const [uiScale, setUiScale] = useState(1)
+  const [docZoom, setDocZoom] = useState<number>(DEFAULT_DOC_ZOOM)
   const [authorName, setAuthorName] = useState<AuthorNameSetting>({ value: '', fallback: '' })
   const [channel, setChannel] = useState<'stable' | 'beta'>('stable')
   const [appVersion, setAppVersion] = useState('')
@@ -1886,6 +1893,16 @@ export function SettingsModal({
     void window.aiOffice.getAiPanelPrefs?.().then((prefs) => {
       if (alive) setAiPrefs(prefs)
     })
+    void Promise.resolve(window.aiOffice.getUiScale?.())
+      .then((v) => {
+        if (alive && typeof v === 'number') setUiScale(v)
+      })
+      .catch(() => undefined)
+    void Promise.resolve(window.aiOffice.getDocDefaultZoom?.())
+      .then((v) => {
+        if (alive && typeof v === 'number') setDocZoom(v)
+      })
+      .catch(() => undefined)
     void window.aiOffice.getAuthorName?.().then((v) => {
       if (alive) setAuthorName(v)
     })
@@ -2143,6 +2160,48 @@ export function SettingsModal({
                     onPick={(v) => applyDocumentTheme(v as DocTheme)}
                   />
                 </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setUiScale')}</div>
+                      <div className="set-field-desc">{t('setUiScaleDesc')}</div>
+                    </div>
+                  </div>
+                  <Dropdown
+                    className="set-dd"
+                    value={String(uiScale)}
+                    ariaLabel={t('setUiScale')}
+                    options={UI_SCALE_OPTIONS.map((scale) => ({
+                      value: String(scale),
+                      label: `${Math.round(scale * 100)}%`,
+                    }))}
+                    onPick={(v) => {
+                      setUiScale(Number(v))
+                      void window.aiOffice.setUiScale?.(Number(v)).then(setUiScale)
+                    }}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setDocZoom')}</div>
+                      <div className="set-field-desc">{t('setDocZoomDesc')}</div>
+                    </div>
+                  </div>
+                  <Dropdown
+                    className="set-dd"
+                    value={String(docZoom)}
+                    ariaLabel={t('setDocZoom')}
+                    options={DOC_ZOOM_PRESETS.map((percent) => ({
+                      value: String(percent),
+                      label: `${percent}%`,
+                    }))}
+                    onPick={(v) => {
+                      setDocZoom(Number(v))
+                      void window.aiOffice.setDocDefaultZoom?.(Number(v)).then(setDocZoom)
+                    }}
+                  />
+                </div>
                 {/* the AI panel rows: AI-only, hidden while AI is off */}
                 {aiOn && (
                   <>
@@ -2327,6 +2386,7 @@ export function SettingsModal({
                   />
                 </div>
                 <HomeKindsField off={choice?.off} />
+                <RecentFilesSettingsField />
                 <QuickLookField />
                 <ResultStoreField />
                 <VersionTimelineStoreField />

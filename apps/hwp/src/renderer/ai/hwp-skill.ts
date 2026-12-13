@@ -10,6 +10,7 @@ import {
 } from '@genoffice/agent-core'
 import { brandText, type Params } from '@genoffice/i18n'
 import { lookupHwpGuide, type HwpGuideTopic } from './hwp-guide-index'
+import type { FormReviewRun, FormReviewSession } from '../check/form-review-session'
 import type {
   AgentBatchStyle,
   AgentNumberedMark,
@@ -37,6 +38,8 @@ import type {
   AgentWholeParagraphFormat,
   AgentWordsSetApart,
   AgentPicture,
+  AgentPictureDestination,
+  AgentPictureEditResult,
   AgentPictureList,
   AgentPlace,
   AgentPlaceRefusal,
@@ -159,6 +162,8 @@ export interface HwpSelection {
 
 export interface HwpSkillDeps {
   bridge: AgentBridge
+  /** Desktop only. The tab owns reviews, including when the AI panel is closed. */
+  formReview?: FormReviewSession
   /** activity labels, in the UI language */
   label(key: StringKey, params?: Params): string
   /** called once for every change that went into the document (one undo step each) */
@@ -264,7 +269,13 @@ export interface HwpSkill {
    * A new run (one request of the user) starts: what the skill remembers about the run
    * before, the paragraphs it added and the cut-off cells counted at its start, is forgotten.
    */
-  beginRun(): void
+  beginRun(): FormReviewRun | null
+  /**
+   * The key of what the document held when the skill last read it (refreshContext, and
+   * before and after each edit), for the loop to see a run come back to a state it was
+   * in. Undefined before the first read or when the editor could not say.
+   */
+  documentState(): string | undefined
   /**
    * A new conversation starts: the picture ids and the place of the last built document
    * belong to the one before and are forgotten.
@@ -291,6 +302,13 @@ export const OPEN_GENERATED_HWP_NOTE = [
   '- For ordinary writing, tables, and formatting in this open Hangul document, prefer the built-in Hangul editor tools (insert_paragraphs, insert_table, style_paragraphs, etc.) so changes happen live with Undo support.',
   '- When the user explicitly asks to use an external generator such as kordoc (e.g. generate_document, fill_form, patch_document, place_seal), save the output .hwpx file inside the system temp folder (never invent arbitrary drive paths) and immediately call open_generated_hwp with that exact file path so the result appears directly in the Hangul editor (loaded into this tab if blank, or opened in a new tab if this tab already has content).',
 ].join('\n')
+
+/**
+ * Told to the model for an edit that left the document holding what it held (the same look
+ * given again, a text put back as it was), in place of the tool's own "done".
+ */
+export const UNCHANGED_EDIT_NOTE =
+  'Nothing changed: the document already looked exactly like this, so this edit did nothing. Do not send this edit again. Go on with what is still left of the request (read the document if you need to see where it stands), or answer if nothing is left.'
 
 /** Hidden from the tool list while no image provider is reachable (see `createHwpSkill`). */
 export const IMAGE_GEN_OFF_NOTE =
@@ -356,7 +374,8 @@ const SYSTEM_PROMPT = [
   '- See the pictures of the document (body text and table cells): list them (list_pictures), then look at one and answer a question about it (analyze_picture). The document text does not show what a picture shows.',
   '',
   '## What they cannot do',
-  '- You cannot draw a line between columns, a header or footer takes one line of text only (no table or picture in it), and you cannot move, replace or remove a picture that is already in the document (the user does that in the editor): you can add a new one and change the width of one in the body text. analyze_picture only looks at one. A note cannot be put inside a table cell, and neither can an equation.',
+  '- To edit an existing picture, call list_pictures first. Use delete_picture to remove it, replace_picture to change the image while keeping its frame and placement, or move_picture to move it. Give an inline picture a destination body paragraph and a floating picture new offsets. List pictures again after a deletion or move because their numbers can change.',
+  '- You cannot draw a line between columns, and a header or footer takes one line of text only (no table or picture in it). A note cannot be put inside a table cell, and neither can an equation.',
   "- A tick box that is a picture or a form control cannot be ticked: only a □ that is the paragraph's bullet or typed into the text can.",
   '- A table inside a cell of another table is read, filled, formatted and changed like any other: its cells can be coloured, merged and split, and it can get or lose rows and columns, the table it sits in staying as it is. Only one whose cell borders are drawn as objects cannot be changed. The alignment, spacing and paragraph style of its paragraphs cannot be changed with format_paragraph or the style tools (format_cells aligns the text of its cells); its text can still be formatted, character styles included.',
   '- You cannot remove a style. The user can do that in the style dialog of the editor (F6).',
@@ -793,7 +812,7 @@ const TOOLS: HwpToolDef[] = [
     name: 'list_pictures',
     edits: false,
     description:
-      'List the pictures in the document (body text and table cells) in reading order: the number analyze_picture and resize_picture take, the image type, the page, the table it is in, and the text beside each one. The text of the document does not show pictures.',
+      'List pictures in the body and table cells. Each entry gives the number to use with picture tools, its image type, page, table, nearby text and placement when available. List again after a picture is moved or deleted because the numbers may change.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -811,6 +830,53 @@ const TOOLS: HwpToolDef[] = [
         width_mm: { type: 'number', description: 'the new width in millimetres, 5 to 400' },
       },
       required: ['picture', 'width_mm'],
+    },
+  },
+  {
+    name: 'delete_picture',
+    edits: true,
+    description: 'Remove a picture from the body or a table cell by its number from list_pictures.',
+    inputSchema: {
+      type: 'object',
+      properties: { picture: { type: 'integer', description: 'number from list_pictures' } },
+      required: ['picture'],
+    },
+  },
+  {
+    name: 'replace_picture',
+    edits: true,
+    description:
+      'Replace a picture by its number from list_pictures. Its frame size, anchor and wrap stay the same. Give one source: attachment (exact name attached to this chat), url (a direct web image or an app-cached image), or prompt (generate the replacement if generate_image is available). PNG, JPEG and GIF are supported.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        picture: { type: 'integer', description: 'number from list_pictures' },
+        attachment: { type: 'string', description: 'exact name of an image attached to this chat' },
+        url: { type: 'string', description: 'direct web image URL or app-cached image URL' },
+        prompt: {
+          type: 'string',
+          description: 'describe the image to generate as the replacement',
+        },
+      },
+      required: ['picture'],
+    },
+  },
+  {
+    name: 'move_picture',
+    edits: true,
+    description:
+      'Move a picture by its number from list_pictures. For an inline picture give section and paragraph (both 1-based body coordinates), optionally offset (0-based caret offset, defaults to 0). For a floating picture give x_mm or y_mm as absolute offsets in millimetres from its existing alignment reference; any omitted axis is kept.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        picture: { type: 'integer', description: 'number from list_pictures' },
+        section: { type: 'integer', description: 'destination section, starting at 1' },
+        paragraph: { type: 'integer', description: 'destination body paragraph, starting at 1' },
+        offset: { type: 'integer', description: 'destination caret offset, starting at 0' },
+        x_mm: { type: 'number', description: 'floating horizontal offset in millimetres' },
+        y_mm: { type: 'number', description: 'floating vertical offset in millimetres' },
+      },
+      required: ['picture'],
     },
   },
   {
@@ -987,7 +1053,7 @@ const TOOLS: HwpToolDef[] = [
     name: 'style_paragraphs',
     edits: true,
     description:
-      'Give paragraphs their look in one call (one undo step): make paragraph styles, or change the ones the document already has by that name, and apply them. Each apply rule gives its style to every body paragraph that starts with starts_with (leading spaces aside; table cells are left alone), or to the one paragraph find occurs in. Rules by find go first; any other paragraph takes the first rule that names it. A starts_with of one character skips a line where the same character follows with no space (○○) and a cut line; numbered "1." skips a date (11. 12.(목)). Up to 12 styles and 40 rules a call. Use it to style a whole document after writing it: one style for each kind of line, told by the mark the line starts with.',
+      'Give paragraphs their look in one call (one undo step): make paragraph styles, or change the ones the document already has by that name, and apply them. Each apply rule gives its style to every body paragraph that starts with starts_with (leading spaces aside; table cells are left alone), or to the one paragraph find occurs in. Rules by find go first; any other paragraph takes the first rule that names it. A starts_with of one character skips a line where the same character follows with no space (○○) and a cut line; numbered "1." skips a date (11. 12.(목)). Up to 12 styles and 200 rules a call. Use it to style a whole document after writing it: one style for each kind of line, told by the mark the line starts with.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1186,12 +1252,18 @@ const TOOLS: HwpToolDef[] = [
     name: 'format_paragraph',
     edits: true,
     description:
-      'Change the formatting of the whole paragraph that contains a piece of text: its alignment, line spacing, indent, margins, spacing, border, background, tab stops, list and style, and character formatting for all of its text. Only the properties you pass change; a style is applied first and the rest goes over it.',
+      'Change the formatting of the whole paragraph that contains a piece of text: its alignment, line spacing, indent, margins, spacing, border, background, tab stops, list and style, and character formatting for all of its text. Only the properties you pass change; a style is applied first and the rest goes over it. To give several paragraphs the same formatting, name them all in one call (more_finds), not one call each.',
     inputSchema: {
       type: 'object',
       properties: {
         find: { type: 'string', description: 'exact text found in the paragraph to format' },
         occurrence: { type: 'integer' },
+        more_finds: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'more paragraphs to give the same formatting in this call: exact text found in each (each must occur once; occurrence applies to find only)',
+        },
         ...PARAGRAPH_FORMAT_SCHEMA,
         ...TEXT_FORMAT_SCHEMA,
         every_word: EVERY_WORD_SCHEMA,
@@ -1921,7 +1993,7 @@ const TOOLS: HwpToolDef[] = [
     name: 'check_form_guard',
     edits: false,
     description:
-      'Verify a filled form: check for leftover placeholder tokens (○○, □□, OOO, (예시), YYYY, 홍길동) or caller-supplied forbidden strings across body text, table cells, click-here fields and document summary metadata. Read-only.',
+      'Read-only check for leftover placeholder tokens (○○, □□, OOO, (예시), YYYY, 홍길동) or supplied strings in body text, table cells and form fields. Report limits from coverage, including unavailable or excluded document metadata. A clean token search does not prove all required values are filled.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1929,7 +2001,7 @@ const TOOLS: HwpToolDef[] = [
           type: 'array',
           items: { type: 'string' },
           description:
-            'optional strings that must no longer appear anywhere in the document (e.g. an old agency name or previous year)',
+            'optional strings to flag in the inspected areas (e.g. an old agency name or previous year)',
         },
         check_placeholders: {
           type: 'boolean',
@@ -3164,7 +3236,7 @@ function hangLines(hangs: AgentPageMap['hangs'] | undefined): string[] {
   if (hangs.offMore) off.push(`${hangs.offMore} more paragraph(s) like these.`)
   if (off.length > 0) {
     off.push(
-      'Hang them by their marks: indent "mark" on their style (edit_style, or in style_paragraphs) when the lines of that style start with marks, else format_paragraph with find and indent "mark". Never type spaces to line a second line up.',
+      'Hang them by their marks: indent "mark" on their style (edit_style, or in style_paragraphs) when the lines of that style start with marks, else one format_paragraph call with indent "mark" that names all of them (find and more_finds). Never type spaces to line a second line up.',
     )
   }
   const spaced = hangs.spaced.map(
@@ -3378,6 +3450,9 @@ function checkBoxArgs(call: AgentToolCall): AgentCheckBox[] | null {
 
 const isWhere = (value: unknown): value is AgentWhere =>
   value === 'after' || value === 'before' || value === 'end'
+
+/** Paragraphs given the same formatting one call each before the model is told to batch them. */
+export const ONE_BY_ONE_AFTER = 3
 
 const isTextList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string')
@@ -4332,7 +4407,25 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
   let addedThisRun: string[] = []
   /** delete_paragraph calls (find, occurrence) refused for hitting one of those, this run */
   let refusedDeletes = new Set<string>()
+  /** paragraphs given each formatting one call at a time in this run, by the formatting */
+  let formattedOneByOne = new Map<string, number>()
+  /**
+   * Said once a run has given the same formatting to ONE_BY_ONE_AFTER paragraphs one call
+   * each: a light model wrote a notice and then hung its twenty lines by their marks one
+   * call at a time until the request ran out of time (2026-12-10).
+   */
+  const oneByOneSoFar = (format: object): number =>
+    formattedOneByOne.get(JSON.stringify(format)) ?? 0
+  const oneByOneNote = (format: object, paragraphs: number): string => {
+    if (paragraphs > 1) return ''
+    const key = JSON.stringify(format)
+    const count = (formattedOneByOne.get(key) ?? 0) + 1
+    formattedOneByOne.set(key, count)
+    if (count < ONE_BY_ONE_AFTER) return ''
+    return `\n${count} paragraphs have now been given this same formatting one call each in this request. Give it to every other paragraph that still needs it in ONE call: format_paragraph with find and more_finds naming each of them, or, when their lines all start with the same mark, a style applied by that mark with style_paragraphs.`
+  }
   let cutAtStart: number | 'unmeasured' | 'unknown' = 'unmeasured'
+  let reviewRun: FormReviewRun | null = null
   // what the change of the call being run said about the rows of a head across the columns
   let tallerRows: AgentTallerRow[] = []
   // app-owned document marks removed by the change of the call being run
@@ -4349,6 +4442,20 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
     try {
       const pages = await bridge.pageCount()
       return Number.isInteger(pages) ? pages : null
+    } catch {
+      return null
+    }
+  }
+
+  // the key of the document as the last read of it found it, for the loop's documentState
+  let digestKnown: string | undefined
+  /** The key of what the document holds now; null when the editor cannot say. */
+  const digestNow = async (): Promise<string | null> => {
+    try {
+      const digest = await bridge.documentDigest()
+      if (typeof digest !== 'string') return null
+      digestKnown = digest
+      return digest
     } catch {
       return null
     }
@@ -4535,6 +4642,49 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
     }
   }
 
+  type PictureSource =
+    { ok: true; base64: string; mime: string; what: string } | { ok: false; error: string }
+
+  const fetchPictureSource = async (url: string): Promise<PictureSource> => {
+    const fetched = await window.hwpApi.fetchImage(url)
+    return fetched
+      ? { ok: true, ...fetched, what: hostLabel(url) }
+      : {
+          ok: false,
+          error:
+            'the image could not be downloaded; the address may have expired — search again or try another one',
+        }
+  }
+
+  const readPictureSource = async (call: AgentToolCall): Promise<PictureSource> => {
+    const attachment = textArg(call, 'attachment')?.trim() ?? ''
+    if (attachment) {
+      const path = deps.attachmentPath?.(attachment) ?? null
+      if (!path) {
+        return {
+          ok: false,
+          error: `there is no file named "${attachment}" attached to this chat. Attach the image first (or give a direct https image address as url).`,
+        }
+      }
+      const image = await window.hwpApi.readAttachmentImage(path)
+      return image.ok && image.base64 && image.mime
+        ? { ok: true, base64: image.base64, mime: image.mime, what: attachment }
+        : { ok: false, error: image.error ?? 'the attached image could not be read' }
+    }
+    const url = textArg(call, 'url')?.trim() ?? ''
+    // The main process resolves file URLs only inside the app's image store.
+    if (!/^(https?|file):\/\//.test(url)) {
+      return {
+        ok: false,
+        error:
+          'give either url (a direct https or cached file:// image address) or attachment (the exact name of an image attached to this chat)',
+      }
+    }
+    if (/^https?:/.test(url) && !webOn())
+      return { ok: false, error: 'web images are unavailable here' }
+    return fetchPictureSource(url)
+  }
+
   /** Downloads one address (a search result or a generated file) and adds it. */
   const insertPictureFromUrl = async (
     call: AgentToolCall,
@@ -4542,15 +4692,10 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
     made: string | null,
     signal: AbortSignal | undefined,
   ): Promise<ToolExecution> => {
-    const fetched = await window.hwpApi.fetchImage(url)
+    const fetched = await fetchPictureSource(url)
     if (signal?.aborted) return bad(call, 'stopped by the user; the picture was not inserted')
-    if (!fetched) {
-      return bad(
-        call,
-        'the image could not be downloaded; the address may have expired — search again or try another one',
-      )
-    }
-    return insertPictureBytes(call, fetched.base64, fetched.mime, made ?? hostLabel(url), signal)
+    if (!fetched.ok) return bad(call, fetched.error)
+    return insertPictureBytes(call, fetched.base64, fetched.mime, made ?? fetched.what, signal)
   }
 
   const run = async (call: AgentToolCall, signal?: AbortSignal): Promise<ToolExecution> => {
@@ -4831,6 +4976,9 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
             picture.type,
             picture.page === null ? '' : `page ${picture.page}`,
             picture.table === null ? '' : `table ${picture.table}`,
+            picture.placement?.kind === 'floating'
+              ? `floating (x_mm=${picture.placement.xMm}, y_mm=${picture.placement.yMm})`
+              : (picture.placement?.kind ?? ''),
           ]
             .filter(Boolean)
             .join(', ')
@@ -4881,6 +5029,109 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
           output: `Picture ${picture} is now ${result.widthMm} mm wide and ${result.heightMm} mm high.${result.fitted ? ' That is the width of the text: a picture is not made wider than that.' : ''}`,
           mutated: true,
           summary: label('aiToolPictureResize', { picture }),
+        }
+      }
+      case 'delete_picture':
+      case 'replace_picture':
+      case 'move_picture': {
+        const picture = call.input.picture
+        if (!isBoundedInt(picture, 1)) {
+          return bad(call, 'picture must be a number from list_pictures')
+        }
+        let apply: (options?: AgentChangeOptions) => Promise<AgentPictureEditResult>
+        let what = ''
+        if (call.name === 'delete_picture') {
+          apply = (options) => bridge.deletePicture(picture, options)
+        } else if (call.name === 'replace_picture') {
+          const prompt = textArg(call, 'prompt')?.trim()
+          const sources = ['attachment', 'url', 'prompt'].filter((key) =>
+            textArg(call, key)?.trim(),
+          )
+          if (sources.length !== 1)
+            return bad(call, 'give exactly one of attachment, url or prompt')
+          if (prompt && !imageGenOn()) return bad(call, 'image generation is unavailable here')
+          const revision = await bridge.documentRevision()
+          let image: PictureSource
+          if (prompt) {
+            const generated = await window.hwpApi.generateImage({ prompt })
+            if (signal?.aborted)
+              return bad(call, 'stopped by the user; the picture was not replaced')
+            if (!generated.url) return bad(call, generated.error ?? 'image generation failed')
+            image = await fetchPictureSource(generated.url)
+          } else {
+            image = await readPictureSource(call)
+          }
+          if (signal?.aborted) return bad(call, 'stopped by the user; the picture was not replaced')
+          if (!image.ok) return bad(call, image.error)
+          const extension = sniffPictureExt(image.base64)
+          if (!extension)
+            return bad(call, 'unsupported image format (only png/jpg/gif can be saved)')
+          if (Math.floor((image.base64.length * 3) / 4) > PICTURE_MAX_BYTES) {
+            return bad(call, 'the picture is too large for the document')
+          }
+          const size = await pictureSize(image.base64, image.mime)
+          what = prompt ?? image.what
+          const replacement = {
+            base64: image.base64,
+            extension,
+            width: size?.width ?? 800,
+            height: size?.height ?? 600,
+            revision,
+          }
+          apply = (options) => bridge.replacePicture(picture, replacement, options)
+        } else {
+          const { section, paragraph, offset, x_mm: x, y_mm: y } = call.input
+          let destination: AgentPictureDestination
+          if (x !== undefined || y !== undefined) {
+            if (section !== undefined || paragraph !== undefined || offset !== undefined) {
+              return bad(call, 'give either a destination paragraph or floating offsets')
+            }
+            if (
+              (x !== undefined && (typeof x !== 'number' || !Number.isFinite(x))) ||
+              (y !== undefined && (typeof y !== 'number' || !Number.isFinite(y)))
+            )
+              return bad(call, 'x_mm and y_mm must be finite numbers')
+            destination = { kind: 'floating', xMm: x, yMm: y }
+          } else {
+            const caret = offset === undefined ? 0 : offset
+            if (!isBoundedInt(section, 1) || !isBoundedInt(paragraph, 1) || !isBoundedInt(caret, 0))
+              return bad(
+                call,
+                'give a positive section and paragraph and an optional nonnegative offset',
+              )
+            destination = { kind: 'inline', section, paragraph, offset: caret }
+          }
+          apply = (options) => bridge.movePicture(picture, destination, options)
+        }
+        if (signal?.aborted) return bad(call, 'stopped by the user; the picture was not changed')
+        const outcome = await changeWithMemoApproval(() => apply(), apply)
+        if (outcome.kind !== 'done')
+          return bad(call, memoRemovalDeclined(outcome.refusal, outcome.kind))
+        const result = outcome.result
+        if (!result.ok)
+          return bad(
+            call,
+            result.reason === 'no_such_picture'
+              ? noSuchPicture(result.count)
+              : 'Nothing was changed.',
+          )
+        const { kind, verb, summary } =
+          call.name === 'delete_picture'
+            ? ({ kind: 'delete', verb: 'Deleted', summary: 'aiToolPictureDelete' } as const)
+            : call.name === 'replace_picture'
+              ? ({ kind: 'replace', verb: 'Replaced', summary: 'aiToolPictureReplace' } as const)
+              : ({ kind: 'move', verb: 'Moved', summary: 'aiToolPictureMove' } as const)
+        deps.onChange({
+          kind,
+          from: label('aiPictureName', { picture }),
+          to: what,
+          count: 1,
+          place: result.place,
+        })
+        return {
+          output: `${verb} picture ${picture}.`,
+          summary: label(summary, { picture }),
+          mutated: true,
         }
       }
       case 'analyze_picture': {
@@ -5231,31 +5482,10 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
       case 'insert_image': {
         const tooWide = pictureWidthRefusal(call.input.width_pt)
         if (tooWide) return bad(call, tooWide)
-        const attachment = textArg(call, 'attachment')?.trim() ?? ''
-        if (attachment) {
-          const path = deps.attachmentPath?.(attachment) ?? null
-          if (!path) {
-            return bad(
-              call,
-              `there is no file named "${attachment}" attached to this chat. Attach the image first (or give a direct https image address as url).`,
-            )
-          }
-          const image = await window.hwpApi.readAttachmentImage(path)
-          if (signal?.aborted) return bad(call, 'stopped by the user; the picture was not inserted')
-          if (!image.ok || !image.base64 || !image.mime) {
-            return bad(call, image.error ?? 'the attached image could not be read')
-          }
-          return insertPictureBytes(call, image.base64, image.mime, attachment, signal)
-        }
-        const url = textArg(call, 'url')?.trim() ?? ''
-        // file:// = a locally cached/generated image in the app's validated store (the main process only resolves its own UUID files)
-        if (!/^(https?|file):\/\//.test(url)) {
-          return bad(
-            call,
-            'give either url (a direct https or cached file:// image address) or attachment (the exact name of an image attached to this chat)',
-          )
-        }
-        return insertPictureFromUrl(call, url, null, signal)
+        const image = await readPictureSource(call)
+        if (signal?.aborted) return bad(call, 'stopped by the user; the picture was not inserted')
+        if (!image.ok) return bad(call, image.error)
+        return insertPictureBytes(call, image.base64, image.mime, image.what, signal)
       }
       case 'generate_image': {
         const prompt = textArg(call, 'prompt')?.trim() ?? ''
@@ -5367,45 +5597,97 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
       case 'format_paragraph': {
         const find = textArg(call, 'find')
         if (!find) return bad(call, 'find must be a non-empty string')
-        if (hasLineBreak(find)) return bad(call, ONE_LINE_HELP)
+        const rawMore = call.input.more_finds
+        if (rawMore !== undefined && rawMore !== null && !isTextList(rawMore)) {
+          return bad(call, 'more_finds must be a list of non-empty strings')
+        }
+        const more = (rawMore ?? []).filter((text) => text.length > 0)
+        const finds = [
+          find,
+          ...more.filter((text, index) => text !== find && more.indexOf(text) === index),
+        ]
+        if (finds.some(hasLineBreak)) return bad(call, ONE_LINE_HELP)
         const format = wholeParagraphFormatArgs(call)
         if (!format) return bad(call, NO_FORMAT_HELP)
-        const occurrence = call.input.occurrence
-        const target = typeof occurrence === 'number' ? occurrence : null
-        const outcome = await changeWithMemoApproval(
-          () => bridge.formatParagraph(find, target, format),
-          (options) => bridge.formatParagraph(find, target, format, options),
-        )
-        if (outcome.kind !== 'done')
-          return bad(call, memoRemovalDeclined(outcome.refusal, outcome.kind))
-        const result = outcome.result
-        if (!result.ok && result.reason === 'not_hung') {
-          return {
-            output: `Nothing was changed: the paragraph could not be hung by its mark.${hangNote(result.hang, false)}`,
-            summary: label('aiToolFormat', { text: quote(find) }),
-          }
-        }
-        if (!result.ok) {
-          if (result.reason === 'no_such_style') return bad(call, noSuchStyle(result))
-          if (result.reason === 'words_set_apart') return bad(call, wordsSetApartHelp(result))
+        // told once to name the rest in one call, a light model went on one by one (2026-12-10):
+        // past that point a call for one more paragraph with the same formatting is sent back
+        if (finds.length === 1 && oneByOneSoFar(format) >= ONE_BY_ONE_AFTER) {
           return bad(
             call,
-            result.reason === 'unsupported_place'
-              ? 'Nothing was changed: the paragraph properties and paragraph style of that paragraph cannot be set here (it is inside an equation, or in a table inside another table). Its character formatting, character styles included, can still be changed with format_text.'
-              : placeRefusal(result),
+            `Not done: ${oneByOneSoFar(format)} paragraphs have already been given this same formatting one call each. Send this paragraph and every other one that still needs this formatting in ONE format_paragraph call: find for one of them and more_finds for all the others.`,
           )
         }
-        deps.onChange({
-          kind: 'format',
-          from: changeText(find),
-          to: describeFormat(format, label),
-          count: 1,
-          place: result.place,
-        })
+        const occurrence = call.input.occurrence
+        const first = typeof occurrence === 'number' ? occurrence : null
+        // one paragraph at a time, each its own undo step and its own change, as before
+        const missed: string[] = []
+        let done = 0
+        let inTable = false
+        let keptOwnLook: number | undefined
+        let hung: string = ''
+        for (const [index, text] of finds.entries()) {
+          const target = index === 0 ? first : null
+          const outcome = await changeWithMemoApproval(
+            () => bridge.formatParagraph(text, target, format),
+            (options) => bridge.formatParagraph(text, target, format, options),
+          )
+          if (outcome.kind !== 'done') {
+            const why = memoRemovalDeclined(outcome.refusal, outcome.kind)
+            if (finds.length === 1) return bad(call, why)
+            missed.push(`${quote(text)}: ${why}`)
+            continue
+          }
+          const result = outcome.result
+          if (!result.ok && result.reason === 'not_hung') {
+            const why = `Nothing was changed: the paragraph could not be hung by its mark.${hangNote(result.hang, false)}`
+            if (finds.length === 1)
+              return { output: why, summary: label('aiToolFormat', { text: quote(find) }) }
+            missed.push(`${quote(text)}: ${why}`)
+            continue
+          }
+          if (!result.ok) {
+            const why =
+              result.reason === 'no_such_style'
+                ? noSuchStyle(result)
+                : result.reason === 'words_set_apart'
+                  ? wordsSetApartHelp(result)
+                  : result.reason === 'unsupported_place'
+                    ? 'Nothing was changed: the paragraph properties and paragraph style of that paragraph cannot be set here (it is inside an equation, or in a table inside another table). Its character formatting, character styles included, can still be changed with format_text.'
+                    : placeRefusal(result)
+            // the paragraphs formatted before it stay formatted and are reported as such
+            if (finds.length === 1 || (done === 0 && result.reason === 'no_such_style')) {
+              return bad(call, why)
+            }
+            missed.push(`${quote(text)}: ${why}`)
+            continue
+          }
+          deps.onChange({
+            kind: 'format',
+            from: changeText(text),
+            to: describeFormat(format, label),
+            count: 1,
+            place: result.place,
+          })
+          done += 1
+          inTable ||= result.inTable === true
+          if (result.keptOwnLook !== undefined) {
+            keptOwnLook = (keptOwnLook ?? 0) + result.keptOwnLook
+          }
+          hung ||= hangNote(result.hang)
+        }
+        const summary = label('aiToolFormat', { text: quote(find) })
+        if (done === 0) {
+          return bad(call, `Nothing was changed.\n${missed.join('\n')}`)
+        }
+        const head =
+          finds.length === 1
+            ? `Formatted the paragraph${inTable ? ' in the table cell' : ''}.`
+            : `Formatted ${done} of the ${finds.length} paragraphs.`
+        const left = missed.length > 0 ? `\nNot formatted:\n${missed.join('\n')}` : ''
         return {
-          output: `Formatted the paragraph${result.inTable ? ' in the table cell' : ''}.${keptOwnLookNote(result.keptOwnLook)}${hangNote(result.hang)}`,
+          output: `${head}${keptOwnLookNote(keptOwnLook)}${hung}${left}${oneByOneNote(format, finds.length)}`,
           mutated: true,
-          summary: label('aiToolFormat', { text: quote(find) }),
+          summary,
         }
       }
       case 'read_selection': {
@@ -9322,7 +9604,7 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
       get systemPrompt(): string {
         const attached = attachedImageNote(
           deps.attachmentNames?.() ?? [],
-          'call insert_image with attachment set to the name',
+          'call insert_image or replace_picture with attachment set to the name',
         )
         let base = (buildOn() ? SYSTEM_PROMPT_WITH_BUILD : SYSTEM_PROMPT) + attached
         if (deps.loadGeneratedHwpx) base += OPEN_GENERATED_HWP_NOTE
@@ -9384,15 +9666,38 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
         const call = { ...given, input: prepared.input }
         const refusal = refusalOf(tool, prepared)
         if (refusal) return bad(call, refusal)
+        let edit: ReturnType<FormReviewRun['beginEdit']> | undefined
         try {
+          const actual = withDoubledEscapesUndone(call)
+          edit = tool.edits ? reviewRun?.beginEdit(actual, selection) : null
+          const baseline = edit ? await edit.baseline : null
           if (tool.edits && cutAtStart === 'unmeasured') {
-            cutAtStart = (await cutCellsNow())?.length ?? 'unknown'
+            cutAtStart = baseline?.layoutComplete
+              ? baseline.clips.length
+              : ((await cutCellsNow())?.length ?? 'unknown')
           }
+          if (edit?.before) await edit.before
+          if (edit?.slots) await edit.slots
           const pagesBefore = tool.edits ? await pagesNow() : null
+          const digestBefore = tool.edits ? await digestNow() : null
           tallerRows = []
           removedAppMarks = []
-          const done = await run(withDoubledEscapesUndone(call), signal)
+          const done = await run(actual, signal)
           if (done.isError) return done
+          if (done.mutated) {
+            const digestAfter = await digestNow()
+            // the same look given again, a text put back as it was: the document holds what it
+            // held, so the model is told so instead of "done" and does not send it again
+            if (digestBefore !== null && digestAfter === digestBefore) {
+              return {
+                ...done,
+                output: `${UNCHANGED_EDIT_NOTE}
+What the edit reported: ${done.output}`,
+                mutated: false,
+              }
+            }
+            await edit?.mutated(digestBefore, digestAfter)
+          }
           const output =
             done.output +
             unusedNote(tool, prepared) +
@@ -9406,6 +9711,8 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
         } catch (error) {
           // the editor refused or is gone: the model gets the cause and can say so
           return bad(call, inDeclaredWords(error instanceof Error ? error.message : String(error)))
+        } finally {
+          edit?.close()
         }
       },
     },
@@ -9418,10 +9725,14 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
       pictureIds.reset()
       builds.earlier = null
     },
+    documentState: () => digestKnown,
     beginRun: () => {
       addedThisRun = []
       refusedDeletes = new Set()
+      formattedOneByOne = new Map()
       cutAtStart = 'unmeasured'
+      reviewRun = deps.formReview?.beginRun() ?? null
+      return reviewRun
     },
     refreshContext: async () => {
       try {
@@ -9439,6 +9750,8 @@ export function createHwpSkill(deps: HwpSkillDeps): HwpSkill {
             // which document fonts this PC has, for a look the AI picks; unknown says nothing
             bridge.documentFonts().catch(() => null),
             bridge.documentShape().catch(() => null),
+            // where the run starts, for the loop to see the run come back to it
+            digestNow(),
           ])
         const footnotes = notes?.notes.filter((note) => note.kind === 'footnote').length ?? 0
         // numbered: the number is what fill_field takes, and names repeat

@@ -23,6 +23,7 @@ import {
 import { createDefaultOptions } from '@genoffice/print-layout/plan'
 import { HwpAiDock } from './ai/AiDock'
 import { DocCheckPanel } from './check/DocCheckPanel'
+import { createFormReviewSession } from './check/form-review-session'
 import { useMenuDock } from './menu-dock'
 import { createAgentBridge } from './ai/agent-bridge'
 import { afterPrefillTaken, easyWordsRequest, type AiPrefill } from './ai/easy-words'
@@ -104,7 +105,13 @@ import {
 } from './save-flow'
 import { AUTOSAVE_IDLE_MS, startAutosave } from './autosave-flow'
 import { PASSWORD_FLAG } from '../../scripts/rhwp-patches.mjs'
-import { STUDIO_SETTINGS_KEY, seededStudioSettings, studioUrl } from './studio-settings'
+import {
+  STUDIO_SETTINGS_KEY,
+  defaultZoomCommand,
+  seededStudioSettings,
+  studioUrl,
+} from './studio-settings'
+import { loadDocDefaultZoom } from '@genoffice/ui/doc-zoom-pref'
 import { hwpFormatOfPath } from '../shared/ipc'
 import type {
   BeginSaveMode,
@@ -168,6 +175,16 @@ const isBridgeTimeout = (error: unknown) =>
   error instanceof Error && error.message.startsWith('Request timeout')
 /** The user closed the editor's PDF import dialog (a PDF opened to be converted, decision 0116). */
 const isPdfImportCancelled = (error: unknown) => detailOf(error).includes('PDF_IMPORT_CANCELLED')
+
+/**
+ * Settings → General "Default document zoom", applied once the document is laid
+ * out. A failed command leaves the studio's own zoom: the document is still usable.
+ */
+async function applyDefaultZoom(editor: RhwpEditor): Promise<void> {
+  const percent = await loadDocDefaultZoom(window.hwpApi.getDocDefaultZoom)
+  const command = defaultZoomCommand(localStorage.getItem(STUDIO_SETTINGS_KEY), percent)
+  if (command) await editor.commands.execute(command).catch(() => undefined)
+}
 
 function savePortOf(editor: RhwpEditor): SaveEditorPort {
   const agent = createAgentBridge(() => editor)
@@ -278,6 +295,13 @@ export default function App() {
    */
   const aiOn = aiVisible(useAppChoice(window.aiOfficeEditorChoice))
   const [checkOpen, setCheckOpen] = useState(false)
+  const [reviewFocus, setReviewFocus] = useState(0)
+  const checkButton = useRef<HTMLButtonElement>(null)
+  const closeCheck = useRef<(() => void) | null>(null)
+  const showFormReview = useCallback(() => {
+    setCheckOpen(true)
+    setReviewFocus((n) => n + 1)
+  }, [])
   /**
    * a request for the AI panel; `nonce` says it is a new one. The check panel's waits in the
    * input box, the editor's 쉬운 말로 풀기 runs at once (`autoRun`)
@@ -374,6 +398,9 @@ export default function App() {
       }),
     [pluginBridge],
   )
+  const formReview = useMemo(() => createFormReviewSession(agentBridge), [agentBridge])
+  useEffect(() => () => formReview.reset(), [formReview])
+
   /** the app's buttons over the right end of the editor's menu-tab row (menu-dock.ts) */
   const editorFrame = useCallback(() => editorRef.current?.element ?? null, [])
   const reserveMenuSpace = useCallback(
@@ -443,6 +470,7 @@ export default function App() {
           // its first save (Save As)
           const blank = new Uint8Array(await (await fetch(blankHwpUrl)).arrayBuffer())
           await editor.loadFile(blank, BLANK_NAME, { skipUnsavedGuard: true })
+          await applyDefaultZoom(editor)
           if (!disposed) setPhase('ready')
           return
         }
@@ -461,6 +489,8 @@ export default function App() {
         await editor.loadFile(bytes, copy ? copy.name : fileNameOf(path), {
           skipUnsavedGuard: true,
         })
+        if (disposed) return
+        await applyDefaultZoom(editor)
         if (disposed) return
         // a document the AI built is unsaved from the start: closing it asks to save
         if (copy?.built) {
@@ -530,6 +560,8 @@ export default function App() {
     }
     const check = async () => {
       if (asking || savingRef.current) return
+      // Typing, undo and document swaps can all leave the dirty bit unchanged.
+      void formReview.checkRevision()
       asking = true
       const seen = changes
       try {
@@ -547,6 +579,7 @@ export default function App() {
     let memoTick: ReturnType<typeof setTimeout> | null = null
     const onChange = (event: Event) => {
       changes += 1
+      void formReview.checkRevision()
       // the memo list may have gained or lost a memo (a paste adds one)
       if (memoTick) clearTimeout(memoTick)
       memoTick = setTimeout(() => setDocTick((tick) => tick + 1), MEMO_TICK_MS)
@@ -576,7 +609,7 @@ export default function App() {
       frame?.removeEventListener(MEMO_REMOVED_EVENT, onMemoEvent)
       frame?.removeEventListener(MEMO_NOT_COPIED_EVENT, onMemoEvent)
     }
-  }, [phase, agentBridge])
+  }, [phase, agentBridge, formReview])
 
   /** Save, close and quit wait for the memo editor (spec 3.2): say so, do not discard its text. */
   const showMemoBlocked = useCallback(() => {
@@ -2102,6 +2135,7 @@ export default function App() {
       if (res.mode === 'current') {
         if (!editor) return { ok: false, error: 'The editor is not ready.' }
         await editor.loadFile(res.bytes, res.name, { skipUnsavedGuard: true })
+        formReview.reset()
         formatRef.current = res.format
         setDocFormat(res.format)
         copyNameRef.current = res.name
@@ -2111,7 +2145,7 @@ export default function App() {
       }
       return { ok: true, mode: res.mode, title: res.name }
     },
-    [agentBridge, filePath],
+    [agentBridge, filePath, formReview],
   )
 
   /** shows a built document in this tab: unsaved, offered as .hwpx on its first save */
@@ -2120,6 +2154,7 @@ export default function App() {
       const editor = editorRef.current
       if (!editor) throw new Error('The editor is not ready.')
       await editor.loadFile(bytes, name, { skipUnsavedGuard: true })
+      formReview.reset()
       formatRef.current = 'hwpx'
       setDocFormat('hwpx')
       copyNameRef.current = name
@@ -2129,7 +2164,7 @@ export default function App() {
       }
       setDocTick((tick) => tick + 1)
     },
-    [],
+    [formReview],
   )
 
   /** the AI's build_document: where its result may go (gosu-build-tool.ts decides with main) */
@@ -2223,8 +2258,9 @@ export default function App() {
             <button
               type="button"
               className="hwp-topbar-button"
+              ref={checkButton}
               aria-pressed={checkOpen}
-              onClick={() => setCheckOpen((open) => !open)}
+              onClick={() => (checkOpen ? closeCheck.current?.() : setCheckOpen(true))}
             >
               {t('checkTitle')}
             </button>
@@ -2274,6 +2310,8 @@ export default function App() {
             both can be out at once, and both need an open document. The preview covers both. */}
         {phase === 'ready' && !preview.open && aiOn && (
           <HwpAiDock
+            formReview={formReview}
+            onOpenFormReview={showFormReview}
             open={aiOpen}
             setOpen={setAiOpen}
             bridge={agentBridge}
@@ -2373,7 +2411,14 @@ export default function App() {
               bridge={agentBridge}
               format={docFormat}
               revision={docRevision}
-              onClose={() => setCheckOpen(false)}
+              formReview={formReview}
+              focusRequest={reviewFocus}
+              closeRef={closeCheck}
+              onClose={() => {
+                setCheckOpen(false)
+                setReviewFocus(0)
+                checkButton.current?.focus()
+              }}
               onHandOff={
                 aiOn
                   ? (request) => {

@@ -37,6 +37,7 @@ import {
 import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installGridGrowth } from './grid-growth'
 import { installAltEnterWrap } from './alt-enter-wrap'
+import { installCanvasResize } from './canvas-resize'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
@@ -220,11 +221,7 @@ import {
   windowMcpUsableServers,
   toolStepLabel,
 } from '@genoffice/agent-core'
-import type {
-  AiSettings,
-  AiSubscriptionProviderId,
-  AiSubscriptionUsage,
-} from '@genoffice/ai-provider/browser'
+import type { AiSettings, AiProviderId, AiSubscriptionUsage } from '@genoffice/ai-provider/browser'
 import { localModelCapabilities } from '@genoffice/ai-provider/browser'
 import { type WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
 import {
@@ -2463,7 +2460,7 @@ export function App({
 
   /** "Continue with <provider>" on a blocked reply: that provider becomes the
    *  selection (the model picker shows it) and the failed request is sent again. */
-  function handleContinueWith(provider: AiSubscriptionProviderId, replyIndex: number): void {
+  function handleContinueWith(provider: AiProviderId, replyIndex: number): void {
     if (aiBusy) return
     const sourceIndex = blockedRunSourceIndex(chat, replyIndex)
     const source = chat[sourceIndex]
@@ -2851,6 +2848,9 @@ export function App({
     // the grid is sized to the data, so a blank sheet stops scrolling a few
     // columns past its last cell; this extends it ahead of the viewport
     const gridGrowthDispose = installGridGrowth(runtime)
+    // the canvas follows its host even while the page is too busy for Univer's
+    // idle-time resize
+    const canvasResizeDispose = installCanvasResize(runtime)
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
@@ -4459,6 +4459,7 @@ export function App({
       undoRedoSub.unsubscribe()
       findRevealDispose()
       gridGrowthDispose()
+      canvasResizeDispose()
       editorScrollFollow.dispose()
       wrapMeasureDisposable.dispose()
       templateFontRefreshDispose()

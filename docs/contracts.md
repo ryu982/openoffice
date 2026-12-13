@@ -398,6 +398,8 @@ metadata:
 | `hwpDefaultFormat`      | `'hwp'` 또는 `'hwpx'`. 파일이 없는 새 한글 문서의 첫 저장에 먼저 제안할 형식                                                                                                                                                                                                                                           | `hwp`                                                                                  |
 | `hwpOutlineStyleMap`    | `{ [스타일 이름]: 1..10 }`. 한글 개요 작업창·AI·명령어가 본문 문단 스타일을 개요 수준에 잇는 앱 전체 기본값. 빈 객체 `{}`는 기본 연결을 모두 지운 상태로 유지하고, 키가 없으면 기본값(`제목 1`..`10`, `Heading 1`..`10`)으로 읽는다. 문서 안 `설정:개요수준` 책갈피가 있으면 그 문서에서는 문서 값이 먼저다(결정 0172) | 없음(`제목 1..10`, `Heading 1..10`)                                                    |
 | `slidesAiFonts`         | `{ mode: 'auto' \| 'sans' \| 'serif' \| 'serifTitle', sans, serif }`. AI가 새 발표 자료를 만들 때 요청에 글꼴이 없으면 쓰는 글꼴. `sans`·`serif`는 글꼴 이름(80자까지). 모르는 부분은 그 부분만 기본으로 읽는다                                                                                                        | 화면 언어가 한국어·영어면 `sans`, 나머지는 `auto`. 글꼴은 `Pretendard`·`Noto Serif KR` |
+| `uiScale`               | 숫자(1~1.5). 메뉴·리본·창의 크기(인터페이스 크기). 보기 메뉴와 설정 → 일반의 "화면 크기"가 같은 값을 쓴다                                                                                                                                                                                                              | 1                                                                                      |
+| `docDefaultZoom`        | `100`·`125`·`150`·`200`·`300` 가운데 하나(백분율). 워드·마크다운·HTML·한글 편집기가 문서를 열 때 시작하는 배율. 그 밖의 값은 100으로 읽는다                                                                                                                                                                            | 100                                                                                    |
 | `homeKinds`             | `{ order?, hidden? }`. 홈의 새 문서 카드·새로 만들기 메뉴의 순서와 뺀 종류(`docx`·`xlsx`·`pptx`·`md`·`html`·`xmind`·`drawio`·`whiteboard`·`hwp`·`pdf`·`pdfTools`). 처음 상태와 다른 것만 적는다                                                                                                                        | 없음(모두, 처음 순서)                                                                  |
 | `editors`               | `{ off: [...] }`. 끈 항목의 id(`docs`·`sheets`·`slides`·`pdf`·`pdfTools`·`markdown`·`html`·`mindmap`·`diagram`·`whiteboard`·`hwp`·`epub`, 결정 0143). 모르는 id는 읽을 때 버린다. 편집기 11개(`pdfTools` 제외)가 모두 꺼진 값은 쓰지 않고, 그런 값이 있으면 모두 켜짐으로 읽는다. `homeKinds`의 숨김과는 따로다        | 없음(모두 켜짐)                                                                        |
 | `aiFeatures`            | `false`일 때만 쓴다. 앱 화면의 AI 기능을 모두 감추고 화면 경로의 AI 실행을 멈춘다. 로그인·키·스킬·다른 설정은 지우지 않는다. 터미널 명령어와 MCP는 이 값을 따르지 않는다                                                                                                                                               | 없음(켜짐)                                                                             |
@@ -510,6 +512,10 @@ metadata:
 - 저장된 Gemini 모델 `gemini-3.7-flash`는 `gemini-3.8-flash`로 읽는다(Google이 2026-10-08 내리고 그쪽으로 돌린다).
 - OpenRouter의 `model`이 `:free`로 끝나는 무료 연결이면, 그 모델이 `models`에서 사라졌을 때 앱이 `model`을 시험된 무료 모델 가운데 `models`에 있는 첫 모델로 바꿔 쓴다(결정 0138). 그런 모델이 없으면 그대로 둔다. 유료 모델은 바꾸지 않는다. 저장된 `nvidia/nemotron-3-super-120b-a12b:free`는 `nvidia/nemotron-3-ultra-550b-a55b:free`로 읽는다(OpenRouter 목록에서 빠졌다).
 - 구독에 로그인된 계정은 이 파일에도, `subscription-metered.json`에도 적히지 않는다. 그 기록에 남는 것은 로그인 방식의 종류뿐이다.
+
+## 최근 파일 설정 (`app-settings.json`)
+
+`recentFiles`의 `showOnHome`과 `record`는 각각 홈 목록 표시와 최근 파일 기록을 제어한다. 값이 없거나 참/거짓이 아니면 켠 것으로 읽는다. 기록을 끄면 앱의 최근 목록을 숨기고 새로 기록하지 않는다. 저장된 앱 기록은 [최근 파일 목록 모두 지우기]로 비운다.
 
 ## 출처 기록 (`document-links.json`)
 

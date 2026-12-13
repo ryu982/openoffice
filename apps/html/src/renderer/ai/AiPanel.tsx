@@ -77,7 +77,7 @@ import {
   type ProjectRunPrepared,
   useSubscriptionUsageUpdates,
 } from '@genoffice/ui'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import {
   AgentLoop,
@@ -98,11 +98,7 @@ import type {
   ProjectNotice,
   ProjectScreenSection,
 } from '@genoffice/project-store'
-import type {
-  AiSettings,
-  AiSubscriptionProviderId,
-  AiSubscriptionUsage,
-} from '@genoffice/ai-provider'
+import type { AiSettings, AiProviderId, AiSubscriptionUsage } from '@genoffice/ai-provider'
 import { chatOnlyProviderSelected, localModelCapabilities } from '@genoffice/ai-provider/browser'
 import { ATTACHMENT_IMAGE_EXTS } from '../../shared/ipc'
 import type { AttachmentAddResult, AttachmentMeta } from '../../shared/ipc'
@@ -591,8 +587,9 @@ const MODEL_BRIDGE: AiModelPickerBridge = {
   openModelSettings: () => window.htmlApi.openAiModelSettings().catch(() => {}),
 }
 
-export function AiPanel({
+export const AiPanel = memo(function AiPanel({
   deps,
+  documentEmpty,
   filePath,
   preset,
   draft,
@@ -611,6 +608,7 @@ export function AiPanel({
   onAiDoneRecord,
 }: {
   deps: HtmlAiDeps
+  documentEmpty?: boolean
   filePath: string | null
   preset?: AiPreset | null
   draft?: AiDraft | null
@@ -1385,6 +1383,8 @@ export function AiPanel({
         ...panelProjectSkill({ run: projectChat.run, lang: () => langRef.current }),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
+      // edits undoing each other (insert then delete the same block) bring the document back to an earlier state
+      documentState: () => depsRef.current.getSnapshot().text,
       systemSuffix: () => aiLangDirective(langRef.current),
       events: {
         onText: (text) => patchLast({ text }),
@@ -1905,7 +1905,7 @@ export function AiPanel({
   }
 
   /** "Continue with …" on a blocked run: that provider becomes the selection (the picker shows it) and the request runs again */
-  const continueWith = (provider: AiSubscriptionProviderId): void => {
+  const continueWith = (provider: AiProviderId): void => {
     // the blocked request again, with the attachments and scope it was sent with
     const last = [...chat].reverse().find((entry) => entry.role === 'user')
     sendGate.continueWith(provider, () => {
@@ -2386,7 +2386,7 @@ export function AiPanel({
     resizer.setPointerCapture(e.pointerId)
   }
 
-  const docEmpty = chat.length === 0 && isDocEmpty(deps.access.getText())
+  const docEmpty = chat.length === 0 && (documentEmpty ?? isDocEmpty(deps.access.getText()))
   /** a docked card the run is waiting on: the live reply shows it in place of the clock */
   const panelWait = panelWaitOf(waitingForPerson, activeBrief, activePartial)
 
@@ -2590,6 +2590,7 @@ export function AiPanel({
                   kind={entry.blocked.kind}
                   provider={entry.blocked.provider}
                   resetsAt={entry.blocked.resetsAt}
+                  freeCode={entry.blocked.freeCode}
                   message={entry.text}
                   settings={aiSettings ?? {}}
                   // only the run that just stopped offers "continue with …": it reruns the last request
@@ -2953,7 +2954,7 @@ export function AiPanel({
       </div>
     </aside>
   )
-}
+})
 
 function Svg({ children }: { children: ReactNode }): ReactElement {
   return (
