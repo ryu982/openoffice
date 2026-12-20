@@ -2363,6 +2363,13 @@ export interface AgentPluginSurface {
     section?: number | null,
     options?: AgentChangeOptions,
   ): AgentPageSetupResult
+  /** apply default margins to a newly opened blank document and reload it clean (empty undo stack) */
+  applyInitialPageMargins(
+    margins: Partial<AgentPageSetup['margins']>,
+    fileName?: string,
+  ): Promise<
+    { ok: true; pageSetup: AgentPageSetup } | { ok: false; reason: 'no_text_area'; section: number }
+  >
   /** this document's formatting, or that of another HWP / HWPX document given as base64 */
   formatting(base64?: string | null): AgentFormattingResult
   /** the body paragraphs in reading order with their look ids, from the `from`-th (1-based) */

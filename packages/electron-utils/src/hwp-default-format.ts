@@ -16,19 +16,19 @@ export interface SettingsPathProvider {
   getPath(name: 'userData'): string
 }
 
-/** Anything absent or unknown is HWP, the format new documents had before this setting. */
+/** Anything absent or unknown is HWPX; users can still choose HWP in Settings › General. */
 export function normalizeHwpDefaultFormat(value: unknown): HwpDefaultFormat {
-  return value === 'hwpx' ? 'hwpx' : 'hwp'
+  return value === 'hwp' ? 'hwp' : 'hwpx'
 }
 
-/** The configured choice in userData/app-settings.json; HWP when the file cannot be read. */
+/** The configured choice in userData/app-settings.json; HWPX when the file cannot be read. */
 export function readHwpDefaultFormat(app: SettingsPathProvider): HwpDefaultFormat {
   try {
     const path = join(app.getPath('userData'), 'app-settings.json')
     const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'hwp'
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'hwpx'
     return normalizeHwpDefaultFormat((raw as Record<string, unknown>)[HWP_DEFAULT_FORMAT_KEY])
   } catch {
-    return 'hwp'
+    return 'hwpx'
   }
 }

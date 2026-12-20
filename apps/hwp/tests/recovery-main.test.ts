@@ -779,7 +779,7 @@ describe('an untitled document', () => {
     const blank = HwpDocument.createEmpty()
     blank.createBlankDocument()
     blank.insertText(0, 0, 0, '새 글')
-    const exported = blank.exportHwp()
+    const exported = blank.exportHwpx()
     blank.free()
     expect(await writeCopy(contents, exported)).toBe('written')
     const [copy] = store().listCopies({ untitled: true })
@@ -795,15 +795,15 @@ describe('an untitled document', () => {
 
     // next run: the shell makes a tab and hands it the copy
     const reopened = view(null)
-    const target = join(dir, 'saved.hwp')
+    const target = join(dir, 'saved.hwpx')
     recoveryEditor('hwp')!.openUntitledCopy(reopened as never, {
       copy: copy!.identity,
       title: 'Untitled 1',
     })
     expect(call(HWP_CHANNELS.consumePending, reopened)).toBe(copy!.copyPath)
     expect(call(HWP_CHANNELS.untitledCopy, reopened)).toEqual({
-      name: 'Untitled 1.hwp',
-      format: 'hwp',
+      name: 'Untitled 1.hwpx',
+      format: 'hwpx',
     })
     const shown = await call<Promise<Uint8Array>>(HWP_CHANNELS.readFile, reopened, copy!.copyPath)
     expect(textOf(shown)).toContain('새 글')
@@ -812,14 +812,14 @@ describe('an untitled document', () => {
         .restored,
     ).toBe(true)
     // its copies go on in the same slot
-    expect(await writeCopy(reopened, edited(shown, '더 '))).toBe('written')
+    expect(await writeCopy(reopened, edited(shown, '더 ', 'hwpx'))).toBe('written')
     expect(store().listCopies({ untitled: true })).toHaveLength(1)
 
     // the first save asks where; the copy goes once it is saved
     showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
     const begin = await call<Promise<BeginSaveResult>>(HWP_CHANNELS.beginSave, reopened, 'save')
     expect(begin).toMatchObject({ ok: true, path: target })
-    await call(HWP_CHANNELS.commitSave, reopened, edited(shown, '더 '), [])
+    await call(HWP_CHANNELS.commitSave, reopened, edited(shown, '더 ', 'hwpx'), [])
     expect(existsSync(target)).toBe(true)
     expect(store().listCopies({ untitled: true })).toHaveLength(0)
     expect(existsSync(copy!.copyPath)).toBe(false)

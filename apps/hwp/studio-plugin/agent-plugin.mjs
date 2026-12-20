@@ -15485,6 +15485,40 @@ export const agentPlugin = {
       }),
 
       /**
+       * Apply default page margins to a brand-new blank document by exporting a
+       * modified clone and reloading it through the host, so the document opens
+       * clean with an empty undo stack and zero foreign changes.
+       */
+      applyInitialPageMargins: async (margins, fileName) => {
+        try {
+          const wanted = pageSetupChangeOf({ margins })
+          const bytes = host.read((doc) => {
+            const current = parse(doc.getPageDef(0))
+            if (!leavesTextArea(current, wanted)) return null
+            const Document = doc.constructor
+            const clone = new Document(doc.exportHwp())
+            try {
+              expectOk(
+                clone.setPageDef(0, JSON.stringify(wanted)),
+                'apply the initial page margins',
+              )
+              return clone.exportHwp()
+            } finally {
+              clone.free()
+            }
+          })
+          if (!bytes) return { ok: false, reason: 'no_text_area', section: 1 }
+          await host.loadDocument(
+            bytes,
+            typeof fileName === 'string' && fileName ? fileName : 'blank.hwp',
+          )
+          return { ok: true, pageSetup: host.read((doc) => pageSetupOf(doc, 0)) }
+        } catch (thrown) {
+          throw asError(thrown)
+        }
+      },
+
+      /**
        * The body paragraphs in reading order with their look ids (paragraphLooksOf), from
        * the `from`-th on. Reads only.
        */

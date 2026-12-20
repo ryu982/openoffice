@@ -15,6 +15,11 @@ import {
 } from '@genoffice/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide, AiPanelStart } from '@genoffice/ui'
 import { DEFAULT_DOC_ZOOM, DOC_ZOOM_PRESETS } from '@genoffice/ui/doc-zoom-pref'
+import {
+  DEFAULT_HWP_PAGE_MARGIN_PRESET,
+  normalizeHwpPageMarginPreset,
+  type HwpPageMarginPresetId,
+} from '@genoffice/ui/hwp-page-margins'
 import { PRODUCT_CONTACT_EMAIL, PRODUCT_REPO_SLUG } from '@genoffice/i18n'
 import type { Lang } from '@genoffice/i18n'
 import type {
@@ -1856,7 +1861,10 @@ export function SettingsModal({
   const [theme, setTheme] = useState<UiTheme>('system')
   const [docTheme, setDocTheme] = useState<DocTheme>('follow')
   const [saveDir, setSaveDir] = useState('')
-  const [hwpFormat, setHwpFormat] = useState<HwpDefaultFormat>('hwp')
+  const [hwpFormat, setHwpFormat] = useState<HwpDefaultFormat>('hwpx')
+  const [hwpPageMargins, setHwpPageMargins] = useState<HwpPageMarginPresetId>(
+    DEFAULT_HWP_PAGE_MARGIN_PRESET,
+  )
   const [hwpBackupMode, setHwpBackupMode] = useState<'same' | 'custom'>('same')
   const [hwpBackupDir, setHwpBackupDir] = useState('')
   const [autoSaveOn, setAutoSaveOn] = useState(false)
@@ -1888,6 +1896,11 @@ export function SettingsModal({
     void Promise.resolve(window.aiOffice.getHwpDefaultFormat?.())
       .then((format) => {
         if (alive && format) setHwpFormat(format)
+      })
+      .catch(() => undefined)
+    void Promise.resolve(window.aiOffice.getHwpDefaultPageMargins?.())
+      .then((preset) => {
+        if (alive && preset) setHwpPageMargins(normalizeHwpPageMarginPreset(preset))
       })
       .catch(() => undefined)
     void Promise.resolve(window.aiOffice.getHwpBackupDir?.())
@@ -2380,15 +2393,43 @@ export function SettingsModal({
                     value={hwpFormat}
                     ariaLabel={t('setHwpSaveFormat')}
                     options={[
-                      { value: 'hwp', label: 'HWP (.hwp)' },
                       { value: 'hwpx', label: 'HWPX (.hwpx)' },
+                      { value: 'hwp', label: 'HWP (.hwp)' },
                     ]}
                     onPick={(v) => {
-                      const next: HwpDefaultFormat = v === 'hwpx' ? 'hwpx' : 'hwp'
+                      const next: HwpDefaultFormat = v === 'hwp' ? 'hwp' : 'hwpx'
                       setHwpFormat(next)
                       void Promise.resolve(window.aiOffice.setHwpDefaultFormat?.(next))
                         .then((saved) => {
                           if (saved) setHwpFormat(saved)
+                        })
+                        .catch(() => undefined)
+                    }}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <label className="set-field-label">{t('setHwpPageMargins')}</label>
+                      <div className="set-field-desc">{t('setHwpPageMarginsDesc')}</div>
+                    </div>
+                  </div>
+                  <Dropdown
+                    className="set-dd"
+                    value={hwpPageMargins}
+                    ariaLabel={t('setHwpPageMargins')}
+                    options={[
+                      { value: 'default', label: t('hwpMarginDefault') },
+                      { value: 'wide', label: t('hwpMarginWide') },
+                      { value: 'narrow', label: t('hwpMarginNarrow') },
+                      { value: 'minimal', label: t('hwpMarginMinimal') },
+                    ]}
+                    onPick={(v) => {
+                      const next = normalizeHwpPageMarginPreset(v)
+                      setHwpPageMargins(next)
+                      void Promise.resolve(window.aiOffice.setHwpDefaultPageMargins?.(next))
+                        .then((saved) => {
+                          if (saved) setHwpPageMargins(normalizeHwpPageMarginPreset(saved))
                         })
                         .catch(() => undefined)
                     }}

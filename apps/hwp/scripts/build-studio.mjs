@@ -36,6 +36,7 @@ import {
   HEADER_FOOTER_CELLS_MODULE,
   IOS_INPUT_MODULE,
   NOTE_TEXT_MODULE,
+  PAGE_MARGIN_PRESETS_MODULE,
   PC_FONTS_MODULE,
   RULER_MARKS_MODULE,
   SPLIT_WINDOW_MODULE,
@@ -107,11 +108,14 @@ const CLIPBOARD_HTML = join(PLUGIN_DIR, 'clipboard-html.mjs')
 const PC_FONTS = join(PLUGIN_DIR, 'pc-fonts.mjs')
 const HANGUL_FACES = join(PLUGIN_DIR, 'hangul-faces.mjs')
 const NOTE_TEXT = join(PLUGIN_DIR, 'note-text.mjs')
+const PAGE_MARGIN_PRESETS = join(PLUGIN_DIR, 'page-margin-presets.mjs')
 const TEXTBOX_EDIT = join(PLUGIN_DIR, 'textbox-edit.mjs')
 const RULER_MARKS = join(PLUGIN_DIR, 'ruler-marks.mjs')
 const SPLIT_WINDOW = join(PLUGIN_DIR, 'split-window.mjs')
 /** The Ctrl+wheel zoom steps every editor shares; it has no imports, so the studio takes it as is. */
 const WHEEL_ZOOM = join(APP, '..', '..', 'packages', 'ui', 'src', 'wheel-zoom.ts')
+/** Shared Hangul page margin presets (Settings → General and F7 Page Setup). */
+const HWP_PAGE_MARGINS = join(APP, '..', '..', 'packages', 'ui', 'src', 'hwp-page-margins.ts')
 const HANJA_CACHE = join(APP, 'node_modules', '.cache', 'libhangul-hanja')
 const STAMP = join(OUT, '.stamp')
 
@@ -140,8 +144,9 @@ function stampValue() {
     hash.update(file)
     hash.update(readFileSync(join(PLUGIN_DIR, file)))
   }
-  // the shared wheel-zoom module lives outside studio-plugin/ and is compiled in too
+  // shared modules outside studio-plugin/ that are compiled into the studio bundle
   hash.update(readFileSync(WHEEL_ZOOM))
+  hash.update(readFileSync(HWP_PAGE_MARGINS))
   hash.update(HANJA_COMMIT)
   // and so is the engine: a rebuilt WASM must reach the studio
   hash.update(readFileSync(join(CORE_DIR, 'rhwp_bg.wasm')))
@@ -278,6 +283,8 @@ async function buildStudio() {
         [RULER_MARKS_MODULE]: RULER_MARKS,
         [SPLIT_WINDOW_MODULE]: SPLIT_WINDOW,
         [WHEEL_ZOOM_MODULE]: WHEEL_ZOOM,
+        [PAGE_MARGIN_PRESETS_MODULE]: PAGE_MARGIN_PRESETS,
+        '@genoffice/ui/hwp-page-margins': HWP_PAGE_MARGINS,
       },
     },
     // upstream registers a service worker for its website build; this build

@@ -266,6 +266,7 @@ const api: HwpApi = {
   },
   getAiPanelPrefs: () => ipcRenderer.invoke(HWP_CHANNELS.getAiPanelPrefs),
   getDocDefaultZoom: () => ipcRenderer.invoke('app:get-doc-default-zoom'),
+  getHwpDefaultPageMargins: () => ipcRenderer.invoke('app:get-hwp-default-page-margins'),
   setAiPanelPrefs: (patch) => ipcRenderer.invoke(HWP_CHANNELS.setAiPanelPrefs, patch),
   onAiPanelPrefsChanged: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, prefs: AiPanelPrefs) => handler(prefs)

@@ -23,6 +23,7 @@ import type { UpdateChannel, UpdateUiState } from './update-api'
 import type { RecentFileSettings } from './recent-file-settings'
 import type { KbFileInfo, KbReadPage, KbSearchHit } from '@genoffice/agent-core'
 import type { AiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
+import type { HwpPageMarginPresetId } from '@genoffice/ui/hwp-page-margins'
 import type { SlidesAiFonts } from '@genoffice/ui/slides-ai-fonts'
 import type { FontFamilyInfo } from '@genoffice/ui'
 
@@ -404,8 +405,12 @@ export interface HomeApi {
   pickDefaultSaveDir(): Promise<string | null>
   /** format offered by the first save of a new Hangul document (userData/app-settings.json) */
   getHwpDefaultFormat(): Promise<HwpDefaultFormat>
-  /** persist the choice; an unknown value is stored as HWP */
+  /** persist the choice; an unknown value is stored as HWPX */
   setHwpDefaultFormat(format: HwpDefaultFormat): Promise<HwpDefaultFormat>
+  /** page margin preset applied to brand-new blank Hangul documents (userData/app-settings.json) */
+  getHwpDefaultPageMargins?(): Promise<HwpPageMarginPresetId>
+  /** persist the preset; an unknown value is stored as `'default'` */
+  setHwpDefaultPageMargins?(preset: HwpPageMarginPresetId): Promise<HwpPageMarginPresetId>
   /** custom folder for Hangul .bak backups, or null when kept beside the document (userData/app-settings.json) */
   getHwpBackupDir?(): Promise<string | null>
   /** persist the custom folder, or null to keep .bak backups beside the document */
@@ -681,6 +686,8 @@ export const HOME_CHANNELS = {
   pickDefaultSaveDir: 'home:pick-default-save-dir',
   getHwpDefaultFormat: 'home:get-hwp-default-format',
   setHwpDefaultFormat: 'home:set-hwp-default-format',
+  getHwpDefaultPageMargins: 'home:get-hwp-default-page-margins',
+  setHwpDefaultPageMargins: 'home:set-hwp-default-page-margins',
   getHwpBackupDir: 'home:get-hwp-backup-dir',
   setHwpBackupDir: 'home:set-hwp-backup-dir',
   pickHwpBackupDir: 'home:pick-hwp-backup-dir',

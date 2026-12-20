@@ -38,6 +38,7 @@ import { USER_SKILLS_BRIDGE_KEY } from '@genoffice/electron-utils/user-skills-ch
 import type { UpdateUiState } from '../shared/update-api'
 import { normalizeAiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
 import { normalizeDocZoom } from '@genoffice/ui/doc-zoom-pref'
+import { normalizeHwpPageMarginPreset } from '@genoffice/ui/hwp-page-margins'
 import type {
   AuthorNameSetting,
   DefaultAppStatus,
@@ -601,11 +602,21 @@ const homeApi: HomeApi = {
   },
   async getHwpDefaultFormat() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getHwpDefaultFormat)
-    return (result === 'hwpx' ? 'hwpx' : 'hwp') satisfies HwpDefaultFormat
+    return (result === 'hwp' ? 'hwp' : 'hwpx') satisfies HwpDefaultFormat
   },
   async setHwpDefaultFormat(format) {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.setHwpDefaultFormat, format)
-    return (result === 'hwpx' ? 'hwpx' : 'hwp') satisfies HwpDefaultFormat
+    return (result === 'hwp' ? 'hwp' : 'hwpx') satisfies HwpDefaultFormat
+  },
+  async getHwpDefaultPageMargins() {
+    return normalizeHwpPageMarginPreset(
+      await ipcRenderer.invoke(HOME_CHANNELS.getHwpDefaultPageMargins),
+    )
+  },
+  async setHwpDefaultPageMargins(preset) {
+    return normalizeHwpPageMarginPreset(
+      await ipcRenderer.invoke(HOME_CHANNELS.setHwpDefaultPageMargins, preset),
+    )
   },
   async getHwpBackupDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getHwpBackupDir)

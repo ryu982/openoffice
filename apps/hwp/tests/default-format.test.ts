@@ -132,41 +132,41 @@ async function beginNewDocumentSave(): Promise<{
 }
 
 describe('the format setting', () => {
-  it('reads HWPX and falls back to HWP for anything else', () => {
+  it('reads HWP and falls back to HWPX for anything else', () => {
     expect(normalizeHwpDefaultFormat('hwpx')).toBe('hwpx')
     expect(normalizeHwpDefaultFormat('hwp')).toBe('hwp')
-    expect(normalizeHwpDefaultFormat('odt')).toBe('hwp')
-    expect(normalizeHwpDefaultFormat(undefined)).toBe('hwp')
+    expect(normalizeHwpDefaultFormat('odt')).toBe('hwpx')
+    expect(normalizeHwpDefaultFormat(undefined)).toBe('hwpx')
   })
 
   it('reads the choice from app-settings.json and survives a missing or broken file', () => {
     const app = { getPath: (): string => userData.dir }
-    expect(readHwpDefaultFormat(app)).toBe('hwp')
-    storeFormat('hwpx')
     expect(readHwpDefaultFormat(app)).toBe('hwpx')
-    writeFileSync(join(userData.dir, 'app-settings.json'), '{not json')
+    storeFormat('hwp')
     expect(readHwpDefaultFormat(app)).toBe('hwp')
+    writeFileSync(join(userData.dir, 'app-settings.json'), '{not json')
+    expect(readHwpDefaultFormat(app)).toBe('hwpx')
   })
 })
 
 describe('the first save of a new document', () => {
-  it('offers HWP by default', async () => {
-    const target = join(dir, 'notes')
-    showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
-    const { begin, options } = await beginNewDocumentSave()
-    expect(options.filters[0]!.extensions).toEqual(['hwp'])
-    expect(options.defaultPath.endsWith('.hwp')).toBe(true)
-    expect(begin).toEqual({ ok: true, path: `${target}.hwp`, format: 'hwp' })
-  })
-
-  it('offers HWPX first when the setting says so', async () => {
-    storeFormat('hwpx')
+  it('offers HWPX by default', async () => {
     const target = join(dir, 'notes')
     showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
     const { begin, options } = await beginNewDocumentSave()
     expect(options.filters[0]!.extensions).toEqual(['hwpx'])
     expect(options.defaultPath.endsWith('.hwpx')).toBe(true)
     expect(begin).toEqual({ ok: true, path: `${target}.hwpx`, format: 'hwpx' })
+  })
+
+  it('offers HWP first when the setting says so', async () => {
+    storeFormat('hwp')
+    const target = join(dir, 'notes')
+    showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
+    const { begin, options } = await beginNewDocumentSave()
+    expect(options.filters[0]!.extensions).toEqual(['hwp'])
+    expect(options.defaultPath.endsWith('.hwp')).toBe(true)
+    expect(begin).toEqual({ ok: true, path: `${target}.hwp`, format: 'hwp' })
   })
 
   it('keeps the format of a file the document was opened from', async () => {
@@ -198,8 +198,10 @@ describe('the first save of a new document', () => {
   })
 
   it('keeps a new document’s recovery copy in the configured format', () => {
-    storeFormat('hwpx')
-    const contents = createHwpView().webContents as unknown as FakeContents
-    expect(hwpRecoveryIdentity(contents as never)).toMatchObject({ ext: '.hwpx' })
+    const defaultContents = createHwpView().webContents as unknown as FakeContents
+    expect(hwpRecoveryIdentity(defaultContents as never)).toMatchObject({ ext: '.hwpx' })
+    storeFormat('hwp')
+    const hwpContents = createHwpView().webContents as unknown as FakeContents
+    expect(hwpRecoveryIdentity(hwpContents as never)).toMatchObject({ ext: '.hwp' })
   })
 })

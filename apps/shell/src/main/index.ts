@@ -546,6 +546,12 @@ import {
   DOC_ZOOM_SETTING_KEY,
   normalizeDocZoom,
 } from '@genoffice/ui/doc-zoom-pref'
+import {
+  HWP_PAGE_MARGINS_GET_CHANNEL,
+  HWP_PAGE_MARGINS_SETTING_KEY,
+  normalizeHwpPageMarginPreset,
+  type HwpPageMarginPresetId,
+} from '@genoffice/ui/hwp-page-margins'
 import type { DocumentTabKind, TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
 import { SPLIT_TABS_CHANNELS, splitsInEditor } from '../shared/split-view-api'
@@ -8609,6 +8615,22 @@ function registerHomeIpc(): void {
     writeAppSetting(APP_SETTINGS_PATH(), HWP_DEFAULT_FORMAT_KEY, next)
     return next
   })
+
+  // Default page margin preset for brand-new blank Hangul documents (Settings → General)
+  const hwpDefaultPageMargins = (): HwpPageMarginPresetId =>
+    normalizeHwpPageMarginPreset(readAppSettings(APP_SETTINGS_PATH())[HWP_PAGE_MARGINS_SETTING_KEY])
+  ipcMain.handle(HWP_PAGE_MARGINS_GET_CHANNEL, (): HwpPageMarginPresetId => hwpDefaultPageMargins())
+  ipcMain.handle(HOME_CHANNELS.getHwpDefaultPageMargins, (): HwpPageMarginPresetId =>
+    hwpDefaultPageMargins(),
+  )
+  ipcMain.handle(
+    HOME_CHANNELS.setHwpDefaultPageMargins,
+    (_event, preset: unknown): HwpPageMarginPresetId => {
+      const next = normalizeHwpPageMarginPreset(preset)
+      writeAppSetting(APP_SETTINGS_PATH(), HWP_PAGE_MARGINS_SETTING_KEY, next)
+      return next
+    },
+  )
 
   ipcMain.handle(HOME_CHANNELS.getHwpBackupDir, () => readHwpBackupDir(app))
 

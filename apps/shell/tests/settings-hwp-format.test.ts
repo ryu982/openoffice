@@ -84,6 +84,10 @@ describe('Settings → General: save format for new HWP documents', () => {
     const setFormat = vi.fn(async (value: 'hwp' | 'hwpx') => value)
     await openGeneral('hwpx', setFormat)
     await click(formatTrigger())
+    const options = Array.from(
+      host.querySelectorAll<HTMLButtonElement>('.gs-dd-pop .gs-dd-item'),
+    ).map((el) => el.dataset.value)
+    expect(options).toEqual(['hwpx', 'hwp'])
     const option = host.querySelector<HTMLButtonElement>('.gs-dd-pop [data-value="hwp"]')!
     await click(option)
     expect(setFormat).toHaveBeenCalledWith('hwp')

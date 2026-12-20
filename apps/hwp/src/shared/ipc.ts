@@ -1077,6 +1077,8 @@ export interface HwpApi {
   getAiPanelPrefs(): Promise<AiPanelPrefs>
   /** zoom (percent) a newly opened document starts at — Settings → General in the shell */
   getDocDefaultZoom?(): Promise<number>
+  /** page margin preset a brand-new blank document starts with — Settings → General in the shell */
+  getHwpDefaultPageMargins?(): Promise<string>
   setAiPanelPrefs(patch: Partial<AiPanelPrefs>): Promise<AiPanelPrefs>
   onAiPanelPrefsChanged(handler: (prefs: AiPanelPrefs) => void): () => void
   getAiSettings(): Promise<AiSettings>

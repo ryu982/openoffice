@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
     "./doc-zoom-pref": "./src/doc-zoom-pref.ts",
+    "./hwp-page-margins": "./src/hwp-page-margins.ts",
     "./icons": "./src/icons.tsx",
     "./korean-markdown": "./src/korean-markdown.ts",
     "./clipboard-picture": "./src/clipboard-picture.ts",

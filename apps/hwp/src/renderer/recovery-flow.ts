@@ -232,6 +232,8 @@ const READING_CALLS: ReadonlySet<string> = new Set([
   'readOutline',
   'caretPosition',
   'caretPage',
+  // initial default margins reload a brand-new blank document clean and are not an unsaved edit
+  'applyInitialPageMargins',
 ])
 
 /**

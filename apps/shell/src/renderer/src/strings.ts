@@ -195,6 +195,13 @@ export const strings = {
     docThemeFollowApp: '跟随应用主题',
     setHwpSaveFormat: '新建韩文文档的保存格式',
     setHwpSaveFormatDesc: '新建韩文文档首次保存时优先提供此格式。已打开的文档仍按其原有格式保存。',
+    setHwpPageMargins: '新建韩文文档的默认页边距',
+    setHwpPageMarginsDesc:
+      '新建空白韩文文档时默认应用的页边距。已打开的文件和模板副本保持原有页边距。',
+    hwpMarginDefault: '默认 (上 20, 下 15, 左右 30 mm)',
+    hwpMarginWide: '宽 (上 30, 下 25, 左右 30 mm)',
+    hwpMarginNarrow: '窄 (上下 15, 左右 15 mm)',
+    hwpMarginMinimal: '最小 (四边 5 mm)',
     setHwpBackupLocation: 'HWP 备份文件位置',
     setHwpBackupLocationDesc: '首次覆盖保存 HWP 文档时，用于保留原始文件 .bak 副本的位置。',
     setHwpBackupSameFolder: '与原文件同一文件夹',
@@ -805,6 +812,13 @@ export const strings = {
     setHwpSaveFormat: 'Save format for new HWP documents',
     setHwpSaveFormatDesc:
       'When you first save a new HWP document, this format is offered first. Documents you open keep their own format.',
+    setHwpPageMargins: 'Default page margins for new HWP documents',
+    setHwpPageMarginsDesc:
+      'Applied when opening a new blank HWP document. Opened files and template copies keep their own margins.',
+    hwpMarginDefault: 'Default (Top 20, Bottom 15, L/R 30 mm)',
+    hwpMarginWide: 'Wide (Top 30, Bottom 25, L/R 30 mm)',
+    hwpMarginNarrow: 'Narrow (Top/Bottom 15, L/R 15 mm)',
+    hwpMarginMinimal: 'Minimal (All 5 mm)',
     setHwpBackupLocation: 'HWP backup file location',
     setHwpBackupLocationDesc:
       'Where the .bak copy of the original file is kept before a Hangul document is overwritten for the first time.',
@@ -1442,6 +1456,13 @@ export const strings = {
     setHwpSaveFormat: 'Định dạng lưu cho tài liệu HWP mới',
     setHwpSaveFormatDesc:
       'Lần lưu đầu tiên của tài liệu HWP mới sẽ ưu tiên định dạng này. Tài liệu đã mở vẫn được lưu theo định dạng của nó.',
+    setHwpPageMargins: 'Lề trang mặc định cho tài liệu HWP mới',
+    setHwpPageMarginsDesc:
+      'Áp dụng khi mở tài liệu HWP trống mới. Tệp đã mở và bản sao mẫu giữ nguyên lề của chúng.',
+    hwpMarginDefault: 'Mặc định (Trên 20, Dưới 15, Trái/Phải 30 mm)',
+    hwpMarginWide: 'Rộng (Trên 30, Dưới 25, Trái/Phải 30 mm)',
+    hwpMarginNarrow: 'Hẹp (Trên/Dưới 15, Trái/Phải 15 mm)',
+    hwpMarginMinimal: 'Tối thiểu (Tất cả 5 mm)',
     setHwpBackupLocation: 'Vị trí tệp sao lưu HWP',
     setHwpBackupLocationDesc:
       'Nơi lưu bản sao .bak của tệp gốc trước khi tài liệu HWP bị ghi đè lần đầu tiên.',
@@ -2083,6 +2104,13 @@ export const strings = {
     setHwpSaveFormat: 'Yeni HWP belgeleri için kaydetme biçimi',
     setHwpSaveFormatDesc:
       'Yeni bir HWP belgesini ilk kez kaydettiğinizde bu biçim önce sunulur. Açtığınız belgeler kendi biçimlerini korur.',
+    setHwpPageMargins: 'Yeni HWP belgeleri için varsayılan kenar boşlukları',
+    setHwpPageMarginsDesc:
+      'Yeni boş bir HWP belgesi açıldığında uygulanır. Açılan dosyalar ve şablon kopyaları kendi kenar boşluklarını korur.',
+    hwpMarginDefault: 'Varsayılan (Üst 20, Alt 15, Sol/Sağ 30 mm)',
+    hwpMarginWide: 'Geniş (Üst 30, Alt 25, Sol/Sağ 30 mm)',
+    hwpMarginNarrow: 'Dar (Üst/Alt 15, Sol/Sağ 15 mm)',
+    hwpMarginMinimal: 'En az (Tümü 5 mm)',
     setHwpBackupLocation: 'HWP yedek dosyası konumu',
     setHwpBackupLocationDesc:
       'Bir HWP belgesinin üzerine ilk kez yazılmadan önce özgün dosyanın .bak kopyasının saklanacağı konum.',
@@ -2731,6 +2759,13 @@ export const strings = {
     setHwpSaveFormat: '新規 HWP 文書の保存形式',
     setHwpSaveFormatDesc:
       '新規 HWP 文書を初めて保存するとき、この形式を優先して提案します。開いた文書は元の形式のまま保存されます。',
+    setHwpPageMargins: '新規 HWP 文書の既定の余白',
+    setHwpPageMarginsDesc:
+      '新しい空白の HWP 文書を開くときに適用します。開いたファイルやテンプレートのコピーは元の余白を保持します。',
+    hwpMarginDefault: '標準 (上 20, 下 15, 左右 30 mm)',
+    hwpMarginWide: '広い (上 30, 下 25, 左右 30 mm)',
+    hwpMarginNarrow: '狭い (上下 15, 左右 15 mm)',
+    hwpMarginMinimal: '最小 (上下左右 5 mm)',
     setHwpBackupLocation: 'HWP バックアップファイルの保存先',
     setHwpBackupLocationDesc:
       'HWP 文書を初めて上書き保存する際に、元のファイルの .bak コピーを残す場所です。',
@@ -3381,6 +3416,13 @@ export const strings = {
     setHwpSaveFormat: '새 한글 문서 저장 형식',
     setHwpSaveFormatDesc:
       '새 한글 문서를 처음 저장할 때 이 형식을 먼저 제안합니다. 이미 연 문서는 그 문서의 형식 그대로 저장합니다.',
+    setHwpPageMargins: '새 한글 문서 기본 여백',
+    setHwpPageMarginsDesc:
+      '새 빈 한글 문서를 열 때 적용할 편집 용지 여백입니다. 이미 연 파일과 서식 사본은 원래 여백을 유지합니다.',
+    hwpMarginDefault: '기본 (위 20, 아래 15, 좌우 30 mm)',
+    hwpMarginWide: '넓게 (위 30, 아래 25, 좌우 30 mm)',
+    hwpMarginNarrow: '좁게 (위·아래 15, 좌우 15 mm)',
+    hwpMarginMinimal: '최소화 (전체 5 mm)',
     setHwpBackupLocation: '한글 백업 파일 위치',
     setHwpBackupLocationDesc:
       '한글 문서를 처음 덮어쓸 때 원본을 남기는 .bak 파일의 저장 위치입니다.',
@@ -4021,6 +4063,13 @@ export const strings = {
     setHwpSaveFormat: "Format d'enregistrement des nouveaux documents HWP",
     setHwpSaveFormatDesc:
       "Le premier enregistrement d'un nouveau document HWP propose ce format. Les documents ouverts conservent leur propre format.",
+    setHwpPageMargins: 'Marges par défaut des nouveaux documents HWP',
+    setHwpPageMarginsDesc:
+      "Appliquées à l'ouverture d'un nouveau document HWP vierge. Les fichiers ouverts et copies de modèle conservent leurs propres marges.",
+    hwpMarginDefault: 'Par défaut (Haut 20, Bas 15, G/D 30 mm)',
+    hwpMarginWide: 'Large (Haut 30, Bas 25, G/D 30 mm)',
+    hwpMarginNarrow: 'Étroite (Haut/Bas 15, G/D 15 mm)',
+    hwpMarginMinimal: 'Minimale (Tous 5 mm)',
     setHwpBackupLocation: 'Emplacement des sauvegardes HWP',
     setHwpBackupLocationDesc:
       'Emplacement où la copie .bak du fichier original est conservée avant le premier écrasement d’un document HWP.',
@@ -4686,6 +4735,13 @@ export const strings = {
     setHwpSaveFormat: 'Speicherformat für neue HWP-Dokumente',
     setHwpSaveFormatDesc:
       'Beim ersten Speichern eines neuen HWP-Dokuments wird dieses Format zuerst angeboten. Geöffnete Dokumente behalten ihr eigenes Format.',
+    setHwpPageMargins: 'Standard-Seitenränder für neue HWP-Dokumente',
+    setHwpPageMarginsDesc:
+      'Wird beim Öffnen eines neuen leeren HWP-Dokuments angewendet. Geöffnete Dateien und Vorlagenkopien behalten ihre eigenen Ränder.',
+    hwpMarginDefault: 'Standard (Oben 20, Unten 15, L/R 30 mm)',
+    hwpMarginWide: 'Breit (Oben 30, Unten 25, L/R 30 mm)',
+    hwpMarginNarrow: 'Schmal (Oben/Unten 15, L/R 15 mm)',
+    hwpMarginMinimal: 'Minimal (Alle 5 mm)',
     setHwpBackupLocation: 'Speicherort für HWP-Sicherungen',
     setHwpBackupLocationDesc:
       'Wo die .bak-Kopie der Originaldatei vor dem ersten Überschreiben eines HWP-Dokuments abgelegt wird.',
@@ -5354,6 +5410,13 @@ export const strings = {
     setHwpSaveFormat: 'Formato de guardado de nuevos documentos HWP',
     setHwpSaveFormatDesc:
       'El primer guardado de un documento HWP nuevo propone este formato. Los documentos abiertos conservan su propio formato.',
+    setHwpPageMargins: 'Márgenes predeterminados para nuevos documentos HWP',
+    setHwpPageMarginsDesc:
+      'Se aplican al abrir un nuevo documento HWP en blanco. Los archivos abiertos y las copias de plantilla conservan sus propios márgenes.',
+    hwpMarginDefault: 'Predeterminado (Sup. 20, Inf. 15, Izq./Der. 30 mm)',
+    hwpMarginWide: 'Ancho (Sup. 30, Inf. 25, Izq./Der. 30 mm)',
+    hwpMarginNarrow: 'Estrecho (Sup./Inf. 15, Izq./Der. 15 mm)',
+    hwpMarginMinimal: 'Mínimo (Todos 5 mm)',
     setHwpBackupLocation: 'Ubicación de copias de seguridad HWP',
     setHwpBackupLocationDesc:
       'Dónde se guarda la copia .bak del archivo original antes de sobrescribir un documento HWP por primera vez.',
@@ -6002,6 +6065,13 @@ export const strings = {
     setHwpSaveFormat: 'รูปแบบการบันทึกสำหรับเอกสาร HWP ใหม่',
     setHwpSaveFormatDesc:
       'การบันทึกครั้งแรกของเอกสาร HWP ใหม่จะเสนอรูปแบบนี้ก่อน เอกสารที่เปิดอยู่จะบันทึกตามรูปแบบเดิมของเอกสาร',
+    setHwpPageMargins: 'ระยะขอบเริ่มต้นสำหรับเอกสาร HWP ใหม่',
+    setHwpPageMarginsDesc:
+      'ใช้เมื่อเปิดเอกสาร HWP ว่างใหม่ ไฟล์ที่เปิดอยู่และสำเนาเทมเพลตจะคงระยะขอบเดิมไว้',
+    hwpMarginDefault: 'ค่าเริ่มต้น (บน 20, ล่าง 15, ซ้าย/ขวา 30 mm)',
+    hwpMarginWide: 'กว้าง (บน 30, ล่าง 25, ซ้าย/ขวา 30 mm)',
+    hwpMarginNarrow: 'แคบ (บน/ล่าง 15, ซ้าย/ขวา 15 mm)',
+    hwpMarginMinimal: 'น้อยที่สุด (ทุกด้าน 5 mm)',
     setHwpBackupLocation: 'ตำแหน่งไฟล์สำรอง HWP',
     setHwpBackupLocationDesc:
       'ตำแหน่งสำหรับเก็บสำเนา .bak ของไฟล์ต้นฉบับก่อนบันทึกทับเอกสาร HWP เป็นครั้งแรก',
@@ -6644,6 +6714,13 @@ export const strings = {
     setHwpSaveFormat: 'Format penyimpanan dokumen HWP baru',
     setHwpSaveFormatDesc:
       'Penyimpanan pertama dokumen HWP baru menawarkan format ini. Dokumen yang dibuka tetap disimpan dalam formatnya sendiri.',
+    setHwpPageMargins: 'Margin halaman bawaan untuk dokumen HWP baru',
+    setHwpPageMarginsDesc:
+      'Diterapkan saat membuka dokumen HWP kosong baru. File yang dibuka dan salinan templat tetap mempertahankan marginnya sendiri.',
+    hwpMarginDefault: 'Bawaan (Atas 20, Bawah 15, Kiri/Kanan 30 mm)',
+    hwpMarginWide: 'Lebar (Atas 30, Bawah 25, Kiri/Kanan 30 mm)',
+    hwpMarginNarrow: 'Sempit (Atas/Bawah 15, Kiri/Kanan 15 mm)',
+    hwpMarginMinimal: 'Minimal (Semua 5 mm)',
     setHwpBackupLocation: 'Lokasi file cadangan HWP',
     setHwpBackupLocationDesc:
       'Tempat salinan .bak dari file asli disimpan sebelum dokumen HWP ditimpa untuk pertama kalinya.',
@@ -7295,6 +7372,13 @@ export const strings = {
     setHwpSaveFormat: 'Формат сохранения новых документов HWP',
     setHwpSaveFormatDesc:
       'При первом сохранении нового документа HWP этот формат предлагается первым. Открытые документы сохраняются в своём формате.',
+    setHwpPageMargins: 'Поля страницы по умолчанию для новых документов HWP',
+    setHwpPageMarginsDesc:
+      'Применяются при создании нового пустого документа HWP. Открытые файлы и копии шаблонов сохраняют собственные поля.',
+    hwpMarginDefault: 'Обычные (верх 20, низ 15, слева/справа 30 мм)',
+    hwpMarginWide: 'Широкие (верх 30, низ 25, слева/справа 30 мм)',
+    hwpMarginNarrow: 'Узкие (верх/низ 15, слева/справа 15 мм)',
+    hwpMarginMinimal: 'Минимальные (все по 5 мм)',
     setHwpBackupLocation: 'Расположение резервных копий HWP',
     setHwpBackupLocationDesc:
       'Где сохраняется копия .bak исходного файла перед первой перезаписью документа HWP.',
@@ -7945,6 +8029,13 @@ export const strings = {
     setHwpSaveFormat: 'صيغة حفظ مستندات HWP الجديدة',
     setHwpSaveFormatDesc:
       'يعرض الحفظ الأول لمستند HWP جديد هذه الصيغة أولاً. تحتفظ المستندات المفتوحة بصيغتها الخاصة.',
+    setHwpPageMargins: 'هوامش الصفحة الافتراضية لمستندات HWP الجديدة',
+    setHwpPageMarginsDesc:
+      'تُطبَّق عند فتح مستند HWP فارغ جديد. تحتفظ الملفات المفتوحة ونسخ القوالب بهوامشها الأصلية.',
+    hwpMarginDefault: 'افتراضي (أعلى 20، أسفل 15، يمين/يسار 30 مم)',
+    hwpMarginWide: 'واسع (أعلى 30، أسفل 25، يمين/يسار 30 مم)',
+    hwpMarginNarrow: 'ضيق (أعلى/أسفل 15، يمين/يسار 15 مم)',
+    hwpMarginMinimal: 'الأدنى (الكل 5 مم)',
     setHwpBackupLocation: 'موقع ملفات النسخ الاحتياطي لـ HWP',
     setHwpBackupLocationDesc:
       'المكان الذي تُحفظ فيه نسخة .bak من الملف الأصلي قبل استبدال مستند HWP للمرة الأولى.',
@@ -8580,6 +8671,13 @@ export const strings = {
     setHwpSaveFormat: 'Formato de salvamento de novos documentos HWP',
     setHwpSaveFormatDesc:
       'O primeiro salvamento de um novo documento HWP oferece este formato. Os documentos abertos mantêm o próprio formato.',
+    setHwpPageMargins: 'Margens padrão para novos documentos HWP',
+    setHwpPageMarginsDesc:
+      'Aplicadas ao abrir um novo documento HWP em branco. Arquivos abertos e cópias de modelo mantêm suas próprias margens.',
+    hwpMarginDefault: 'Padrão (Sup. 20, Inf. 15, Esq./Dir. 30 mm)',
+    hwpMarginWide: 'Larga (Sup. 30, Inf. 25, Esq./Dir. 30 mm)',
+    hwpMarginNarrow: 'Estreita (Sup./Inf. 15, Esq./Dir. 15 mm)',
+    hwpMarginMinimal: 'Mínima (Todas 5 mm)',
     setHwpBackupLocation: 'Local dos arquivos de backup HWP',
     setHwpBackupLocationDesc:
       'Onde a cópia .bak do arquivo original é mantida antes de um documento HWP ser sobrescrito pela primeira vez.',
@@ -9229,6 +9327,13 @@ export const strings = {
     setHwpSaveFormat: 'Formato di salvataggio dei nuovi documenti HWP',
     setHwpSaveFormatDesc:
       'Il primo salvataggio di un nuovo documento HWP propone questo formato. I documenti aperti mantengono il proprio formato.',
+    setHwpPageMargins: 'Margini predefiniti per nuovi documenti HWP',
+    setHwpPageMarginsDesc:
+      'Applicati all’apertura di un nuovo documento HWP vuoto. I file aperti e le copie di modelli mantengono i propri margini.',
+    hwpMarginDefault: 'Predefiniti (Sup. 20, Inf. 15, Sx/Dx 30 mm)',
+    hwpMarginWide: 'Ampio (Sup. 30, Inf. 25, Sx/Dx 30 mm)',
+    hwpMarginNarrow: 'Stretto (Sup./Inf. 15, Sx/Dx 15 mm)',
+    hwpMarginMinimal: 'Minimo (Tutti 5 mm)',
     setHwpBackupLocation: 'Posizione dei file di backup HWP',
     setHwpBackupLocationDesc:
       'Dove viene conservata la copia .bak del file originale prima che un documento HWP venga sovrascritto per la prima volta.',
@@ -9877,6 +9982,13 @@ export const strings = {
     setHwpSaveFormat: 'Format zapisu nowych dokumentów HWP',
     setHwpSaveFormatDesc:
       'Przy pierwszym zapisie nowego dokumentu HWP ten format jest proponowany jako pierwszy. Otwarte dokumenty zachowują swój format.',
+    setHwpPageMargins: 'Domyślne marginesy dla nowych dokumentów HWP',
+    setHwpPageMarginsDesc:
+      'Stosowane przy otwieraniu nowego pustego dokumentu HWP. Otwarte pliki i kopie szablonów zachowują własne marginesy.',
+    hwpMarginDefault: 'Domyślne (góra 20, dół 15, lewy/prawy 30 mm)',
+    hwpMarginWide: 'Szerokie (góra 30, dół 25, lewy/prawy 30 mm)',
+    hwpMarginNarrow: 'Wąskie (góra/dół 15, lewy/prawy 15 mm)',
+    hwpMarginMinimal: 'Minimalne (wszystkie 5 mm)',
     setHwpBackupLocation: 'Lokalizacja kopii zapasowych HWP',
     setHwpBackupLocationDesc:
       'Gdzie zapisywana jest kopia .bak oryginalnego pliku przed pierwszym nadpisaniem dokumentu HWP.',
@@ -10521,6 +10633,13 @@ export const strings = {
     setHwpSaveFormat: 'Formát ukládání nových dokumentů HWP',
     setHwpSaveFormatDesc:
       'Při prvním uložení nového dokumentu HWP se nabídne nejprve tento formát. Otevřené dokumenty se ukládají ve svém formátu.',
+    setHwpPageMargins: 'Výchozí okraje stránky pro nové dokumenty HWP',
+    setHwpPageMarginsDesc:
+      'Použijí se při otevření nového prázdného dokumentu HWP. Otevřené soubory a kopie šablon si zachovají vlastní okraje.',
+    hwpMarginDefault: 'Výchozí (horní 20, dolní 15, levý/pravý 30 mm)',
+    hwpMarginWide: 'Široké (horní 30, dolní 25, levý/pravý 30 mm)',
+    hwpMarginNarrow: 'Úzké (horní/dolní 15, levý/pravý 15 mm)',
+    hwpMarginMinimal: 'Minimální (všechny 5 mm)',
     setHwpBackupLocation: 'Umístění záložních souborů HWP',
     setHwpBackupLocationDesc:
       'Kam se ukládá kopie .bak původního souboru před prvním přepsáním dokumentu HWP.',
@@ -11161,6 +11280,13 @@ export const strings = {
     setHwpSaveFormat: 'Opslagformaat voor nieuwe HWP-documenten',
     setHwpSaveFormatDesc:
       'Bij de eerste opslag van een nieuw HWP-document wordt dit formaat als eerste aangeboden. Geopende documenten behouden hun eigen formaat.',
+    setHwpPageMargins: 'Standaard paginamarges voor nieuwe HWP-documenten',
+    setHwpPageMarginsDesc:
+      'Toegepast bij het openen van een nieuw leeg HWP-document. Geopende bestanden en sjabloonkopieën behouden hun eigen marges.',
+    hwpMarginDefault: 'Standaard (Boven 20, Onder 15, L/R 30 mm)',
+    hwpMarginWide: 'Breed (Boven 30, Onder 25, L/R 30 mm)',
+    hwpMarginNarrow: 'Smal (Boven/Onder 15, L/R 15 mm)',
+    hwpMarginMinimal: 'Minimaal (Alle 5 mm)',
     setHwpBackupLocation: 'Locatie van HWP-back-upbestanden',
     setHwpBackupLocationDesc:
       'Waar de .bak-kopie van het oorspronkelijke bestand wordt bewaard voordat een HWP-document voor het eerst wordt overschreven.',
@@ -11805,6 +11931,13 @@ export const strings = {
     setHwpSaveFormat: 'Format simpanan dokumen HWP baharu',
     setHwpSaveFormatDesc:
       'Simpanan pertama dokumen HWP baharu menawarkan format ini dahulu. Dokumen yang dibuka kekal dalam formatnya sendiri.',
+    setHwpPageMargins: 'Jidar halaman lalai untuk dokumen HWP baharu',
+    setHwpPageMarginsDesc:
+      'Digunakan apabila membuka dokumen HWP kosong baharu. Fail yang dibuka dan salinan templat mengekalkan jidar asalnya.',
+    hwpMarginDefault: 'Lalai (Atas 20, Bawah 15, Kiri/Kanan 30 mm)',
+    hwpMarginWide: 'Lebar (Atas 30, Bawah 25, Kiri/Kanan 30 mm)',
+    hwpMarginNarrow: 'Sempit (Atas/Bawah 15, Kiri/Kanan 15 mm)',
+    hwpMarginMinimal: 'Minimum (Semua 5 mm)',
     setHwpBackupLocation: 'Lokasi fail sandaran HWP',
     setHwpBackupLocationDesc:
       'Tempat salinan .bak bagi fail asal disimpan sebelum dokumen HWP ditulis ganti buat kali pertama.',
@@ -12446,6 +12579,13 @@ export const strings = {
     setHwpSaveFormat: 'תבנית שמירה למסמכי HWP חדשים',
     setHwpSaveFormatDesc:
       'בשמירה הראשונה של מסמך HWP חדש מוצעת תבנית זו תחילה. מסמכים שנפתחו נשמרים בתבנית שלהם.',
+    setHwpPageMargins: 'שולי עמוד ברירת מחדל למסמכי HWP חדשים',
+    setHwpPageMarginsDesc:
+      'חלים בעת פתיחת מסמך HWP ריק חדש. קבצים פתוחים ועותקי תבנית שומרים על השוליים שלהם.',
+    hwpMarginDefault: 'ברירת מחדל (עליון 20, תחתון 15, ימין/שמאל 30 מ״מ)',
+    hwpMarginWide: 'רחבים (עליון 30, תחתון 25, ימין/שמאל 30 מ״מ)',
+    hwpMarginNarrow: 'צרים (עליון/תחתון 15, ימין/שמאל 15 מ״מ)',
+    hwpMarginMinimal: 'מינימליים (הכול 5 מ״מ)',
     setHwpBackupLocation: 'מיקום קובצי גיבוי HWP',
     setHwpBackupLocationDesc:
       'המיקום שבו נשמר עותק .bak של הקובץ המקורי לפני שמסמך HWP נדרס בפעם הראשונה.',
@@ -13067,6 +13207,13 @@ export const strings = {
     setHwpSaveFormat: 'नए HWP दस्तावेज़ों का सहेजने का प्रारूप',
     setHwpSaveFormatDesc:
       'नए HWP दस्तावेज़ को पहली बार सहेजते समय यह प्रारूप पहले सुझाया जाता है। खोले गए दस्तावेज़ अपने ही प्रारूप में सहेजे जाते हैं।',
+    setHwpPageMargins: 'नए HWP दस्तावेज़ों के लिए डिफ़ॉल्ट पृष्ठ मार्जिन',
+    setHwpPageMarginsDesc:
+      'नया खाली HWP दस्तावेज़ खोलने पर लागू होता है। खोली गई फ़ाइलें और टेम्पलेट प्रतियाँ अपने मार्जिन बनाए रखती हैं।',
+    hwpMarginDefault: 'डिफ़ॉल्ट (ऊपर 20, नीचे 15, बाएँ/दाएँ 30 मिमी)',
+    hwpMarginWide: 'चौड़ा (ऊपर 30, नीचे 25, बाएँ/दाएँ 30 मिमी)',
+    hwpMarginNarrow: 'सँकरा (ऊपर/नीचे 15, बाएँ/दाएँ 15 मिमी)',
+    hwpMarginMinimal: 'न्यूनतम (सभी 5 मिमी)',
     setHwpBackupLocation: 'HWP बैकअप फ़ाइल स्थान',
     setHwpBackupLocationDesc:
       'किसी HWP दस्तावेज़ को पहली बार ओवरराइट करने से पहले मूल फ़ाइल की .bak प्रति कहाँ रखी जाएगी।',
@@ -13695,6 +13842,13 @@ export const strings = {
     docThemeFollowApp: '跟隨應用程式主題',
     setHwpSaveFormat: '新增 HWP 文件的儲存格式',
     setHwpSaveFormatDesc: '新增 HWP 文件首次儲存時優先提供此格式。已開啟的文件仍按其原有格式儲存。',
+    setHwpPageMargins: '新增 HWP 文件的預設頁邊界',
+    setHwpPageMarginsDesc:
+      '開啟新的空白 HWP 文件時套用的頁邊界。已開啟的檔案與範本複本會保留原有的頁邊界。',
+    hwpMarginDefault: '預設 (上 20, 下 15, 左右 30 mm)',
+    hwpMarginWide: '寬 (上 30, 下 25, 左右 30 mm)',
+    hwpMarginNarrow: '窄 (上下 15, 左右 15 mm)',
+    hwpMarginMinimal: '最小 (四邊 5 mm)',
     setHwpBackupLocation: 'HWP 備份檔案位置',
     setHwpBackupLocationDesc: '首次覆寫儲存 HWP 文件時，保留原始檔案 .bak 副本的位置。',
     setHwpBackupSameFolder: '與原檔案相同資料夾',

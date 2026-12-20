@@ -432,6 +432,9 @@ export { IOS_INPUT_MODULE }
 /** Module specifier the studio-wheel-zoom patch imports; build-studio.mjs aliases it. */
 export const WHEEL_ZOOM_MODULE = '@ieum/wheel-zoom'
 
+/** Module specifier the studio-page-margin-presets patch imports; build-studio.mjs aliases it. */
+export const PAGE_MARGIN_PRESETS_MODULE = '@ieum/page-margin-presets'
+
 const PATCHES = {
   'sdk-scheme': {
     file: /[\\/]@rhwp[\\/]editor[\\/]transport\.js$/,
@@ -4989,6 +4992,50 @@ const PATCHES = {
       },
     ],
   },
+  'studio-page-margin-presets': {
+    file: /[\\/]rhwp-studio[\\/]src[\\/]ui[\\/]page-setup-dialog\.ts$/,
+    // margin preset buttons (Default, Wide, Narrow, Minimal) above the margin inputs in F7 Page Setup
+    edits: [
+      {
+        find: "import { t as i18nText } from '../i18n/index.ts';",
+        replace: [
+          "import { t as i18nText } from '../i18n/index.ts';",
+          "import { getLocale } from '../i18n/core.ts';",
+          `import { attachPageMarginPresets } from '${PAGE_MARGIN_PRESETS_MODULE}';`,
+        ].join('\n'),
+      },
+      {
+        find: '  private marginInputs!: Record<string, HTMLInputElement>;',
+        replace: [
+          '  private marginInputs!: Record<string, HTMLInputElement>;',
+          '  private ieumSyncMarginPresets?: () => void;',
+        ].join('\n'),
+      },
+      {
+        find: [
+          '    marginSection.appendChild(marginGrid);',
+          '    body.appendChild(marginSection);',
+        ].join('\n'),
+        replace: [
+          '    marginSection.appendChild(marginGrid);',
+          '    this.ieumSyncMarginPresets = attachPageMarginPresets(',
+          '      marginSection,',
+          '      marginGrid,',
+          '      this.marginInputs,',
+          '      getLocale(),',
+          '    ).sync;',
+          '    body.appendChild(marginSection);',
+        ].join('\n'),
+      },
+      {
+        find: "    this.marginInputs['marginGutter'].value = hwpunitToMm(pd.marginGutter).toFixed(1);",
+        replace: [
+          "    this.marginInputs['marginGutter'].value = hwpunitToMm(pd.marginGutter).toFixed(1);",
+          '    this.ieumSyncMarginPresets?.();',
+        ].join('\n'),
+      },
+    ],
+  },
 }
 
 /** The patches the studio build applies, in order; the SDK's own is applied by the renderer builds. */
@@ -5099,6 +5146,7 @@ export const STUDIO_PATCHES = /** @type {const} */ ([
   'studio-header-footer-cell-press',
   'studio-header-footer-cell-delete',
   'studio-header-footer-table-leave',
+  'studio-page-margin-presets',
 ])
 
 /** Whether a patch is written against this file. */
@@ -5507,6 +5555,15 @@ export const hancomHooks = [
       "[{ key: 'd', alt: true, shift: true }, 'format:align-distribute']",
       "[{ key: 'ㅇ', alt: true, shift: true }, 'format:align-distribute']",
       "[{ key: '0', ctrl: true }, 'view:zoom-100']",
+    ],
+  },
+  // margin preset buttons injected into F7 Page Setup (studio-plugin/page-margin-presets.mjs)
+  {
+    file: 'src/ui/page-setup-dialog.ts',
+    needles: [
+      'private marginInputs!: Record<string, HTMLInputElement>;',
+      'marginSection.appendChild(marginGrid);',
+      "this.marginInputs['marginGutter'].value = hwpunitToMm(pd.marginGutter).toFixed(1);",
     ],
   },
 ]

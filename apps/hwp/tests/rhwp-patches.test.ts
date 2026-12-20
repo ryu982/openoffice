@@ -10,6 +10,7 @@ import {
   APP_SCHEME,
   HANCOM_KEYS_MODULE,
   MOBILE_SCHEME,
+  PAGE_MARGIN_PRESETS_MODULE,
   PASSWORD_FLAG,
   PC_FONTS_MODULE,
   STUDIO_PATCHES,
@@ -984,6 +985,7 @@ describe('the studio source the build fetched', () => {
     'src/ui/table-cell-props-dialog.ts',
     'src/ui/style-dialog.ts',
     'src/ui/para-shape-dialog.ts',
+    'src/ui/page-setup-dialog.ts',
     'src/ui/symbols-dialog.ts',
     'src/ui/toolbar.ts',
     'src/command/registry.ts',
@@ -2635,5 +2637,32 @@ describe('rhwp behind-text hit-test and multi-object delete patches', () => {
       'const targets = sortObjectsForDelete(refs.length > 0 ? refs : ref ? [ref] : []);',
     )
     expect(patched).toContain('for (const target of targets) {')
+  })
+
+  it('attaches margin presets to PageSetupDialog in studio-page-margin-presets', () => {
+    expect(STUDIO_PATCHES).toContain('studio-page-margin-presets')
+    expect(
+      patchTargets('studio-page-margin-presets', '/x/rhwp-studio/src/ui/page-setup-dialog.ts'),
+    ).toBe(true)
+    const source = [
+      "import { t as i18nText } from '../i18n/index.ts';",
+      'export class PageSetupDialog {',
+      '  private marginInputs!: Record<string, HTMLInputElement>;',
+      '  protected createBody() {',
+      '    marginSection.appendChild(marginGrid);',
+      '    body.appendChild(marginSection);',
+      '  }',
+      '  private populateFields() {',
+      "    this.marginInputs['marginGutter'].value = hwpunitToMm(pd.marginGutter).toFixed(1);",
+      '  }',
+      '}',
+    ].join('\n')
+    const patched = applyPatch('studio-page-margin-presets', source)
+    expect(patched).toContain(
+      `import { attachPageMarginPresets } from '${PAGE_MARGIN_PRESETS_MODULE}';`,
+    )
+    expect(patched).toContain("import { getLocale } from '../i18n/core.ts';")
+    expect(patched).toContain('this.ieumSyncMarginPresets = attachPageMarginPresets(')
+    expect(patched).toContain('this.ieumSyncMarginPresets?.();')
   })
 })

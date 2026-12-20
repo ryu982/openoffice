@@ -283,25 +283,25 @@ describe('the export menu item', () => {
     const { directory, contents } = await openDocument()
     const bare = join(directory, 'handout')
     showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: bare })
-    expect(await exportHwp(contents, {})).toEqual({ ok: true, path: `${bare}.hwp` })
+    expect(await exportHwp(contents, {})).toEqual({ ok: true, path: `${bare}.hwpx` })
     const options = showSaveDialog.mock.calls[0]![0] as {
       title: string
       defaultPath: string
       filters: Array<{ extensions: string[] }>
     }
     expect(options.title.length).toBeGreaterThan(0)
-    expect(options.defaultPath.endsWith('note.hwp')).toBe(true)
-    expect(options.filters.map((filter) => filter.extensions)).toEqual([['hwp'], ['hwpx']])
-    expect(convert.mock.calls[0]![1]).toBe('hwp')
-    expect(readFileSync(`${bare}.hwp`, 'utf8')).toBe('hwp bytes')
+    expect(options.defaultPath.endsWith('note.hwpx')).toBe(true)
+    expect(options.filters.map((filter) => filter.extensions)).toEqual([['hwpx'], ['hwp']])
+    expect(convert.mock.calls[0]![1]).toBe('hwpx')
+    expect(readFileSync(`${bare}.hwpx`, 'utf8')).toBe('hwpx bytes')
   })
 
-  it('writes .hwpx when that name is picked, and nothing when the dialog is canceled', async () => {
+  it('writes .hwp when that name is picked, and nothing when the dialog is canceled', async () => {
     const { directory, contents } = await openDocument()
-    const target = join(directory, 'handout.hwpx')
+    const target = join(directory, 'handout.hwp')
     showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
     expect(await exportHwp(contents, {})).toEqual({ ok: true, path: target })
-    expect(convert.mock.calls[0]![1]).toBe('hwpx')
+    expect(convert.mock.calls[0]![1]).toBe('hwp')
 
     showSaveDialog.mockResolvedValueOnce({ canceled: true })
     expect(await exportHwp(contents, {})).toEqual({ ok: true, canceled: true })

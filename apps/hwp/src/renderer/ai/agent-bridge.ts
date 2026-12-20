@@ -70,6 +70,7 @@ const METHODS = [
   'setNoteSettings',
   'pageSetup',
   'setPageSetup',
+  'applyInitialPageMargins',
   'formatting',
   'paragraphLooks',
   'formatLook',

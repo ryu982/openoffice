@@ -118,6 +118,11 @@ import {
   studioUrl,
 } from './studio-settings'
 import { loadDocDefaultZoom } from '@genoffice/ui/doc-zoom-pref'
+import {
+  DEFAULT_HWP_PAGE_MARGIN_PRESET,
+  hwpPageMarginsForPreset,
+  loadHwpDefaultPageMargins,
+} from '@genoffice/ui/hwp-page-margins'
 import { hwpFormatOfPath } from '../shared/ipc'
 import type {
   BeginSaveMode,
@@ -190,6 +195,19 @@ async function applyDefaultZoom(editor: RhwpEditor): Promise<void> {
   const percent = await loadDocDefaultZoom(window.hwpApi.getDocDefaultZoom)
   const command = defaultZoomCommand(localStorage.getItem(STUDIO_SETTINGS_KEY), percent)
   if (command) await editor.commands.execute(command).catch(() => undefined)
+}
+
+/**
+ * Settings → General "Default page margins for new HWP documents", applied only
+ * to a brand-new blank document. A failed call leaves the bundled blank margins.
+ */
+async function applyDefaultPageMargins(editor: RhwpEditor): Promise<void> {
+  const preset = await loadHwpDefaultPageMargins(window.hwpApi.getHwpDefaultPageMargins)
+  if (preset === DEFAULT_HWP_PAGE_MARGIN_PRESET) return
+  const agent = createAgentBridge(() => editor)
+  await agent
+    .applyInitialPageMargins(hwpPageMarginsForPreset(preset), BLANK_NAME)
+    .catch(() => undefined)
 }
 
 function savePortOf(editor: RhwpEditor): SaveEditorPort {
@@ -272,9 +290,9 @@ export default function App() {
   /** last key, click or paste in the editor (autosave waits for a pause) */
   const lastInputAtRef = useRef(0)
   /** the format the document was opened in: what it is exported as when it is read */
-  const formatRef = useRef<HwpFormat>('hwp')
+  const formatRef = useRef<HwpFormat>('hwpx')
   /** the same format for the screen: the check panel passes it to the rules */
-  const [docFormat, setDocFormat] = useState<HwpFormat>('hwp')
+  const [docFormat, setDocFormat] = useState<HwpFormat>('hwpx')
   const [phase, setPhase] = useState<Phase>('booting')
   /** Ctrl+F5: the document alone in fullscreen, with the editor's own chrome hidden */
   const [presenting, setPresenting] = useState(false)
@@ -477,6 +495,9 @@ export default function App() {
           // its first save (Save As)
           const blank = new Uint8Array(await (await fetch(blankHwpUrl)).arrayBuffer())
           await editor.loadFile(blank, BLANK_NAME, { skipUnsavedGuard: true })
+          if (disposed) return
+          await applyDefaultPageMargins(editor)
+          if (disposed) return
           await applyDefaultZoom(editor)
           if (!disposed) setPhase('ready')
           return
