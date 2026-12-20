@@ -436,6 +436,14 @@ const homeApi: HomeApi = {
     if (typeof on !== 'boolean') throw new Error('Invalid update check setting.')
     await ipcRenderer.invoke(HOME_CHANNELS.setAutoUpdateCheck, on)
   },
+  async getAutoUpdateDownload() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getAutoUpdateDownload)
+    return result === true
+  },
+  async setAutoUpdateDownload(on) {
+    if (typeof on !== 'boolean') throw new Error('Invalid update download setting.')
+    await ipcRenderer.invoke(HOME_CHANNELS.setAutoUpdateDownload, on)
+  },
   onOpenSettings(handler) {
     return openSettingsInbox.subscribe(handler)
   },

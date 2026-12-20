@@ -159,6 +159,7 @@ const showUpdateWindow = vi.fn<
 >(() => {
   updateWindow.open = true
 })
+const setUpdateState = vi.fn<(state: UpdateUiState, actions: UpdateActions) => void>()
 const pushUpdateState = vi.fn<(patch: Partial<UpdateUiState>) => void>()
 const closeUpdateWindow = vi.fn(() => {
   updateWindow.open = false
@@ -191,6 +192,7 @@ vi.mock('../src/main/mac-update', async (importOriginal) => ({
 vi.mock('../src/main/update-window', () => ({
   showUpdateWindow: (...args: [unknown, UpdateUiState, UpdateActions, ShowOptions?]) =>
     showUpdateWindow(...args),
+  setUpdateState: (state: UpdateUiState, actions: UpdateActions) => setUpdateState(state, actions),
   pushUpdateState: (patch: Partial<UpdateUiState>) => pushUpdateState(patch),
   closeUpdateWindow: () => closeUpdateWindow(),
   isUpdateWindowOpen: () => updateWindow.open,
@@ -406,6 +408,7 @@ beforeEach(() => {
   downloadUpdate.mockImplementation(() => Promise.resolve([]))
   quitAndInstall.mockClear()
   showUpdateWindow.mockClear()
+  setUpdateState.mockClear()
   pushUpdateState.mockClear()
   closeUpdateWindow.mockClear()
   updateWindow.open = false
@@ -1777,5 +1780,299 @@ describe('checkForUpdatesNow (r148 manual check)', () => {
     expect(showUpdateWindow).toHaveBeenCalledTimes(1)
     expect(lastShownState().version).toBe('9.9.9')
     expect(showMessageBox).not.toHaveBeenCalled()
+  })
+})
+
+describe('background auto-download', () => {
+  it('downloads quietly without opening the window, then opens Restart & Install unfocused once ready', async () => {
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(setUpdateState).toHaveBeenCalledTimes(1)
+    expect(setUpdateState.mock.calls[0][0]).toMatchObject({
+      phase: 'downloading',
+      version: '0.2.0',
+      percent: 0,
+    })
+
+    updaterState.listeners.get('download-progress')!({ percent: 48 })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(pushUpdateState).toHaveBeenCalledWith({ phase: 'downloading', percent: 48 })
+
+    updaterState.listeners.get('update-downloaded')!({ version: '0.2.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('downloaded')
+    expect(lastShownState().percent).toBe(100)
+    expect(showUpdateWindow.mock.calls[0][3]).toEqual({ inactive: true })
+  })
+
+  it('keeps decision 0077 install safeguards: never installs on ordinary quit, installs only via Restart & Install', async () => {
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    updaterState.listeners.get('update-downloaded')!({ version: '0.2.0' })
+    // dismissing and quitting normally must never start the installer
+    lastShownActions().onLater()
+    quitCompletes()
+    expect(install).not.toHaveBeenCalled()
+
+    // only an explicit Restart & Install triggers installation on will-quit
+    lastShownActions().onInstall()
+    vi.advanceTimersByTime(0)
+    expect(appQuit).toHaveBeenCalledTimes(1)
+    quitCompletes()
+    expect(install).toHaveBeenCalledWith(false, true)
+  })
+
+  it('keeps background download failures quiet, retries once on periodic recheck, and stops retrying after manual fallback', async () => {
+    downloadUpdate.mockImplementation(() => Promise.reject(new Error('offline')))
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+    const available = updaterState.listeners.get('update-available')!
+
+    // first background attempt fails quietly to 'error'
+    available({ version: '0.2.0' })
+    await flushAsync()
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'error' })
+
+    // next periodic recheck retries once quietly and falls back to 'manual' without popping up
+    available({ version: '0.2.0' })
+    await flushAsync()
+    expect(downloadUpdate).toHaveBeenCalledTimes(2)
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'manual' })
+
+    // further periodic rechecks for the same version stay quiet and do not retry again
+    available({ version: '0.2.0' })
+    await flushAsync()
+    expect(downloadUpdate).toHaveBeenCalledTimes(2)
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+
+    // an explicit manual check still opens the window in the manual phase
+    checkForUpdates.mockImplementation(() => {
+      available({ version: '0.2.0' })
+      return Promise.resolve({ isUpdateAvailable: true } as never)
+    })
+    await checkForUpdatesNow()
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('manual')
+  })
+
+  it('retries cleanly in the background when a newer version is published after failures', async () => {
+    downloadUpdate.mockImplementationOnce(() => Promise.reject(new Error('offline')))
+    downloadUpdate.mockImplementationOnce(() => Promise.reject(new Error('offline')))
+    downloadUpdate.mockImplementation(() => Promise.resolve([]))
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+    const available = updaterState.listeners.get('update-available')!
+
+    available({ version: '0.2.0' })
+    await flushAsync()
+    available({ version: '0.2.0' })
+    await flushAsync()
+    expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'manual' })
+
+    available({ version: '0.3.0' })
+    expect(downloadUpdate).toHaveBeenCalledTimes(3)
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    updaterState.listeners.get('update-downloaded')!({ version: '0.3.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().version).toBe('0.3.0')
+    expect(lastShownState().phase).toBe('downloaded')
+    expect(showUpdateWindow.mock.calls[0][3]).toEqual({ inactive: true })
+  })
+
+  it('stays quiet on periodic recheck during an in-flight background download, while manual check surfaces progress', async () => {
+    downloadUpdate.mockImplementation(() => new Promise(() => {}))
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+    const available = updaterState.listeners.get('update-available')!
+
+    available({ version: '0.2.0' })
+    updaterState.listeners.get('download-progress')!({ percent: 33 })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+
+    // periodic recheck for the same version stays silent and never starts a second download
+    available({ version: '0.2.0' })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+
+    // explicit Check for Updates opens the window with current download progress
+    checkForUpdates.mockImplementation(() => {
+      available({ version: '0.2.0' })
+      return Promise.resolve({ isUpdateAvailable: true } as never)
+    })
+    await checkForUpdatesNow()
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('downloading')
+    expect(lastShownState().percent).toBe(33)
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('always opens the update window immediately on an explicit manual check', async () => {
+    const { initAutoUpdater, checkForUpdatesNow } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+    checkForUpdates.mockImplementation(() => {
+      updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+      return Promise.resolve({ isUpdateAvailable: true } as never)
+    })
+
+    await checkForUpdatesNow()
+
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('available')
+    expect(downloadUpdate).not.toHaveBeenCalled()
+  })
+
+  it('does not auto-download when automatic checking is off', async () => {
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => false,
+      () => true,
+    )
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    expect(downloadUpdate).not.toHaveBeenCalled()
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('available')
+  })
+
+  it('does not hide the window when a previous install failed or macOS cannot replace itself', async () => {
+    writeFileSync(
+      join(appState.dataDir, 'update-install-attempt.json'),
+      JSON.stringify({ version: '0.2.0', fromVersion: CURRENT_VERSION, visible: true, tries: 1 }),
+    )
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    expect(downloadUpdate).not.toHaveBeenCalled()
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('install-failed')
+  })
+
+  it('downloads and stages silently on macOS, then shows Restart & Install unfocused', async () => {
+    platformSpy?.restore()
+    setPlatform('darwin')
+    const zip = '/Users/me/Library/Caches/ieumoffice-updater/pending/IeumOffice-0.2.0-arm64-mac.zip'
+    downloadUpdate.mockImplementation(() =>
+      (updaterState.updateDownloaded as (fileInfo: unknown, event: unknown) => Promise<unknown>)(
+        {},
+        { version: '0.2.0', downloadedFile: zip },
+      ),
+    )
+
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+    await flushAsync()
+
+    expect(macInstall.stage).toHaveBeenCalledWith({
+      zip,
+      bundle: '/Applications/IeumOffice.app',
+      version: '0.2.0',
+    })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(lastShownState().phase).toBe('downloaded')
+    expect(showUpdateWindow.mock.calls[0][3]).toEqual({ inactive: true })
+
+    // ordinary quit does not swap; Restart & Install swaps
+    quitCompletes()
+    expect(macInstall.swap).not.toHaveBeenCalled()
+    lastShownActions().onInstall()
+    vi.advanceTimersByTime(0)
+    quitCompletes()
+    expect(macInstall.swap).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels an in-flight background download cleanly when the update channel changes', async () => {
+    downloadUpdate.mockImplementation(() => new Promise(() => {}))
+    const { initAutoUpdater, applyUpdateChannel } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => true,
+    )
+
+    updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    const oldToken = downloadUpdate.mock.calls[0][0]!
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+
+    applyUpdateChannel('beta')
+    expect(oldToken.cancelled).toBe(true)
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads autoDownloadEnabled dynamically when toggled on after startup', async () => {
+    let autoDownload = false
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => autoDownload,
+    )
+
+    const available = updaterState.listeners.get('update-available')!
+    available({ version: '0.2.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(downloadUpdate).not.toHaveBeenCalled()
+    lastShownActions().onLater()
+
+    autoDownload = true
+    available({ version: '0.3.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
   })
 })

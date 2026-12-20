@@ -1389,6 +1389,13 @@ function autoUpdateCheckEnabled(): boolean {
   return cachedAutoUpdateCheck
 }
 
+let cachedAutoUpdateDownload: boolean | null = null
+
+function autoUpdateDownloadEnabled(): boolean {
+  cachedAutoUpdateDownload ??= readAppSettings(APP_SETTINGS_PATH()).autoUpdateDownload === true
+  return cachedAutoUpdateDownload
+}
+
 let cachedTheme: UiTheme | null = null
 
 function currentTheme(): UiTheme {
@@ -8210,6 +8217,14 @@ function registerHomeIpc(): void {
     cachedAutoUpdateCheck = on
   })
 
+  ipcMain.handle(HOME_CHANNELS.getAutoUpdateDownload, () => autoUpdateDownloadEnabled())
+
+  ipcMain.handle(HOME_CHANNELS.setAutoUpdateDownload, (_event, on: unknown) => {
+    if (typeof on !== 'boolean') return
+    writeAppSetting(APP_SETTINGS_PATH(), 'autoUpdateDownload', on)
+    cachedAutoUpdateDownload = on
+  })
+
   ipcMain.handle(
     HOME_CHANNELS.onboardingSeen,
     (): boolean => readAppSettings(APP_SETTINGS_PATH()).onboardingSeen === true,
@@ -12493,7 +12508,12 @@ app.whenReady().then(async () => {
   setUpdateCheckInvoker(() => void checkForUpdatesNow())
   // Settings… in the macOS app menu and the ☰ popup, and ⌘, / Ctrl+,
   setOpenSettingsInvoker(() => openHomeSettings({ section: 'general' }))
-  initAutoUpdater(() => shellWindow, currentUpdateChannel(), autoUpdateCheckEnabled)
+  initAutoUpdater(
+    () => shellWindow,
+    currentUpdateChannel(),
+    autoUpdateCheckEnabled,
+    autoUpdateDownloadEnabled,
+  )
   // crash record on this PC (crash-log.jsonl in userData) and, outside
   // headless runs, a prompt when the renderer of an open document dies
   const crashMemory = () =>

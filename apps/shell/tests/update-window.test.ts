@@ -239,4 +239,37 @@ describe('update window — settings-facing surface', () => {
     mod.showUpdateWindow(parent, s, actions())
     expect(mod.currentUpdateUiState()).toBe(s)
   })
+
+  it('setUpdateState updates Settings → About without opening the update window', async () => {
+    const mod = await loadModule()
+    mod.setUpdateParentWindow(() => parent)
+    const act = actions()
+    mod.setUpdateState(state('downloading'), act)
+
+    expect(mod.isUpdateWindowOpen()).toBe(false)
+    expect(winOptions).toHaveLength(0)
+    expect(shown).not.toHaveBeenCalled()
+    expect(shownInactive).not.toHaveBeenCalled()
+    expect(mod.currentUpdateUiState()?.phase).toBe('downloading')
+    expect(handlers.get('update:get-state')!()).toMatchObject({ phase: 'downloading' })
+    expect(sent.filter((s) => s.channel === 'update:state-changed')).toHaveLength(1)
+
+    // progress patches continue broadcasting while the window stays closed
+    mod.pushUpdateState({ percent: 65 })
+    expect(mod.isUpdateWindowOpen()).toBe(false)
+    expect(sent.filter((s) => s.channel === 'update:state-changed').at(-1)?.state?.percent).toBe(65)
+  })
+
+  it('open-for-update opens the window after a silent setUpdateState failure and retries', async () => {
+    const mod = await loadModule()
+    mod.setUpdateParentWindow(() => parent)
+    const act = actions()
+    mod.setUpdateState(state('downloading'), act)
+    mod.pushUpdateState({ phase: 'error' })
+
+    expect(handlers.get('update:open-for-update')!()).toBe(true)
+    expect(mod.isUpdateWindowOpen()).toBe(true)
+    expect(winOptions).toHaveLength(1)
+    expect(act.onDownload).toHaveBeenCalledTimes(1)
+  })
 })

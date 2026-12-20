@@ -185,6 +185,16 @@ export function isUpdateWindowOpen(): boolean {
   return updateWin !== null && !updateWin.isDestroyed()
 }
 
+/** Record the latest update state for Settings → About without opening the update window (background download). */
+export function setUpdateState(state: UpdateUiState, windowActions: UpdateActions): void {
+  currentState = state
+  actions = windowActions
+  if (updateWin && !updateWin.isDestroyed()) {
+    updateWin.webContents.send(UPDATE_CHANNELS.changed, currentState)
+  }
+  broadcastState()
+}
+
 export function pushUpdateState(patch: Partial<UpdateUiState>): void {
   if (!currentState) return
   currentState = { ...currentState, ...patch }

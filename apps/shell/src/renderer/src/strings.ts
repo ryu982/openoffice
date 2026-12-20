@@ -180,6 +180,9 @@ export const strings = {
     setAutoUpdateCheck: '自动检查更新',
     setAutoUpdateCheckDesc:
       '关闭后，启动时和后台都不再检查新版本；仍可在“帮助 › 检查更新”中手动检查。',
+    setAutoUpdateDownload: '在后台自动下载更新',
+    setAutoUpdateDownloadDesc:
+      '发现新版本时先在后台静默下载，准备就绪后再不打扰当前操作地提示重启安装。普通关闭应用时不会安装。',
     updateChannel: '更新通道',
     channelStable: '稳定版',
     channelBeta: 'Beta 版',
@@ -788,6 +791,9 @@ export const strings = {
     setAutoUpdateCheck: 'Check for updates automatically',
     setAutoUpdateCheckDesc:
       'When off, GenOffice no longer checks for new versions at launch or in the background. You can still check from Help › Check for Updates.',
+    setAutoUpdateDownload: 'Download updates in the background',
+    setAutoUpdateDownloadDesc:
+      'Downloads new versions quietly in the background and prompts to restart without stealing focus once ready. Updates install only when you choose Restart & Install.',
     updateChannel: 'Update Channel',
     channelStable: 'Stable',
     channelBeta: 'Beta',
@@ -1424,6 +1430,9 @@ export const strings = {
     setAutoUpdateCheck: 'Tự động kiểm tra cập nhật',
     setAutoUpdateCheckDesc:
       'Khi tắt, GenOffice không còn kiểm tra phiên bản mới khi khởi động hoặc chạy nền. Bạn vẫn có thể kiểm tra trong Trợ giúp › Kiểm tra bản cập nhật.',
+    setAutoUpdateDownload: 'Tự động tải bản cập nhật trong nền',
+    setAutoUpdateDownloadDesc:
+      'Tải phiên bản mới âm thầm trong nền và nhắc khởi động lại mà không chiếm tiêu điểm khi sẵn sàng. Chỉ cài đặt khi bạn chọn Khởi động lại & Cài đặt.',
     updateChannel: 'Kênh cập nhật',
     channelStable: 'Ổn định',
     channelBeta: 'Beta',
@@ -2065,6 +2074,9 @@ export const strings = {
     setAutoUpdateCheck: 'Güncellemeleri otomatik denetle',
     setAutoUpdateCheckDesc:
       'Kapalıyken GenOffice açılışta veya arka planda yeni sürümleri denetlemez. Yardım › Güncellemeleri denetle yolundan yine de denetleyebilirsiniz.',
+    setAutoUpdateDownload: 'Güncellemeleri arka planda indir',
+    setAutoUpdateDownloadDesc:
+      'Yeni sürümleri arka planda sessizce indirir ve hazır olduğunda odağı almadan yeniden başlatmayı önerir. Yalnızca Yeniden başlat ve yükle seçildiğinde yüklenir.',
     updateChannel: 'Güncelleme kanalı',
     channelStable: 'Kararlı',
     channelBeta: 'Beta',
@@ -2715,6 +2727,9 @@ export const strings = {
     setAutoUpdateCheck: 'アップデートを自動で確認',
     setAutoUpdateCheckDesc:
       'オフにすると、起動時やバックグラウンドで新しいバージョンを確認しなくなります。「ヘルプ › 更新を確認」から手動で確認できます。',
+    setAutoUpdateDownload: 'バックグラウンドで更新を自動ダウンロード',
+    setAutoUpdateDownloadDesc:
+      '新しいバージョンをバックグラウンドで静かにダウンロードし、準備ができたらフォーカスを奪わずに再起動してインストールを案内します。通常の終了時にはインストールされません。',
     updateChannel: '更新チャネル',
     channelStable: '安定版',
     channelBeta: 'ベータ版',
@@ -3365,6 +3380,9 @@ export const strings = {
     setAutoUpdateCheck: '자동으로 업데이트 확인',
     setAutoUpdateCheckDesc:
       '끄면 앱을 켤 때와 쓰는 동안 새 버전을 저절로 확인하지 않습니다. 메뉴의 "업데이트 확인…"으로 직접 확인할 수 있습니다.',
+    setAutoUpdateDownload: '백그라운드에서 업데이트 자동 다운로드',
+    setAutoUpdateDownloadDesc:
+      '새 버전이 나오면 창을 띄우지 않고 백그라운드에서 미리 내려받은 뒤, 준비가 끝나면 초점을 빼앗지 않고 재시작·설치를 안내합니다. 앱을 그냥 닫을 때는 설치되지 않습니다.',
     updateChannel: '업데이트 채널',
     channelStable: '안정 버전',
     channelBeta: '베타 버전',
@@ -4003,6 +4021,9 @@ export const strings = {
     setAutoUpdateCheck: 'Rechercher automatiquement les mises à jour',
     setAutoUpdateCheckDesc:
       'Désactivé, GenOffice ne recherche plus de nouvelle version au démarrage ni en arrière-plan. Vous pouvez toujours vérifier via Aide › Rechercher des mises à jour.',
+    setAutoUpdateDownload: 'Télécharger les mises à jour en arrière-plan',
+    setAutoUpdateDownloadDesc:
+      'Télécharge silencieusement les nouvelles versions en arrière-plan, puis propose de redémarrer sans prendre le focus une fois prêt. L’installation n’a lieu qu’au clic sur Redémarrer et installer.',
     updateChannel: 'Canal de mise à jour',
     channelStable: 'Stable',
     channelBeta: 'Bêta',
@@ -4668,6 +4689,9 @@ export const strings = {
     setAutoUpdateCheck: 'Automatisch nach Updates suchen',
     setAutoUpdateCheckDesc:
       'Wenn aus, sucht GenOffice weder beim Start noch im Hintergrund nach neuen Versionen. Über Hilfe › Nach Updates suchen können Sie weiterhin selbst prüfen.',
+    setAutoUpdateDownload: 'Updates im Hintergrund herunterladen',
+    setAutoUpdateDownloadDesc:
+      'Lädt neue Versionen still im Hintergrund herunter und bietet nach Abschluss ohne Fokusverlust den Neustart an. Installiert wird nur über Neu starten & installieren.',
     updateChannel: 'Update-Kanal',
     channelStable: 'Stabil',
     channelBeta: 'Beta',
@@ -5336,6 +5360,9 @@ export const strings = {
     setAutoUpdateCheck: 'Buscar actualizaciones automáticamente',
     setAutoUpdateCheckDesc:
       'Si está desactivado, GenOffice deja de buscar nuevas versiones al iniciar y en segundo plano. Puede seguir comprobándolo en Ayuda › Buscar actualizaciones.',
+    setAutoUpdateDownload: 'Descargar actualizaciones en segundo plano',
+    setAutoUpdateDownloadDesc:
+      'Descarga nuevas versiones en silencio en segundo plano y avisa para reiniciar sin quitar el foco al terminar. Solo se instala al pulsar Reiniciar e instalar.',
     updateChannel: 'Canal de actualización',
     channelStable: 'Estable',
     channelBeta: 'Beta',
@@ -5986,6 +6013,9 @@ export const strings = {
     setAutoUpdateCheck: 'ตรวจหาอัปเดตโดยอัตโนมัติ',
     setAutoUpdateCheckDesc:
       'เมื่อปิด GenOffice จะไม่ตรวจหาเวอร์ชันใหม่ตอนเปิดโปรแกรมหรือในเบื้องหลัง คุณยังตรวจเองได้จาก วิธีใช้ › ตรวจหาการอัปเดต',
+    setAutoUpdateDownload: 'ดาวน์โหลดอัปเดตในเบื้องหลังอัตโนมัติ',
+    setAutoUpdateDownloadDesc:
+      'ดาวน์โหลดเวอร์ชันใหม่เงียบ ๆ ในเบื้องหลัง แล้วแจ้งเตือนให้รีสตาร์ตโดยไม่แย่งโฟกัสเมื่อพร้อม การติดตั้งจะเกิดขึ้นเฉพาะเมื่อคุณกดรีสตาร์ตและติดตั้งเท่านั้น',
     updateChannel: 'ช่องทางอัปเดต',
     channelStable: 'เสถียร',
     channelBeta: 'เบต้า',
@@ -6626,6 +6656,9 @@ export const strings = {
     setAutoUpdateCheck: 'Periksa pembaruan secara otomatis',
     setAutoUpdateCheckDesc:
       'Jika dimatikan, GenOffice tidak lagi memeriksa versi baru saat dijalankan atau di latar belakang. Anda tetap bisa memeriksa dari Bantuan › Periksa Pembaruan.',
+    setAutoUpdateDownload: 'Unduh pembaruan di latar belakang',
+    setAutoUpdateDownloadDesc:
+      'Mengunduh versi baru secara senyap di latar belakang, lalu menawarkan mulai ulang tanpa mengambil fokus saat siap. Pembaruan hanya dipasang saat Anda memilih Mulai ulang & pasang.',
     updateChannel: 'Saluran Pembaruan',
     channelStable: 'Stabil',
     channelBeta: 'Beta',
@@ -7278,6 +7311,9 @@ export const strings = {
     setAutoUpdateCheck: 'Автоматически проверять обновления',
     setAutoUpdateCheckDesc:
       'Если выключено, GenOffice не проверяет новые версии при запуске и в фоне. Проверить вручную можно через Справка › Проверить обновления.',
+    setAutoUpdateDownload: 'Автоматически загружать обновления в фоне',
+    setAutoUpdateDownloadDesc:
+      'Тихо загружает новые версии в фоне и предлагает перезапуск без перехвата фокуса, когда всё готово. Установка выполняется только по кнопке Перезапустить и установить.',
     updateChannel: 'Канал обновлений',
     channelStable: 'Стабильный',
     channelBeta: 'Бета',
@@ -7929,6 +7965,9 @@ export const strings = {
     setAutoUpdateCheck: 'التحقق من التحديثات تلقائيًا',
     setAutoUpdateCheckDesc:
       'عند الإيقاف، لن يتحقق GenOffice من الإصدارات الجديدة عند التشغيل أو في الخلفية. يمكنك التحقق يدويًا من تعليمات › التحقق من التحديثات.',
+    setAutoUpdateDownload: 'تنزيل التحديثات تلقائيًا في الخلفية',
+    setAutoUpdateDownloadDesc:
+      'ينزّل الإصدارات الجديدة بهدوء في الخلفية ثم يعرض خيار إعادة التشغيل دون سحب التركيز عند الجاهزية. لا يتم التثبيت إلا عند اختيار إعادة التشغيل والتثبيت.',
     updateChannel: 'قناة التحديث',
     channelStable: 'مستقر',
     channelBeta: 'تجريبي',
@@ -8563,6 +8602,9 @@ export const strings = {
     setAutoUpdateCheck: 'Verificar atualizações automaticamente',
     setAutoUpdateCheckDesc:
       'Desligado, o GenOffice deixa de procurar novas versões ao iniciar e em segundo plano. Você ainda pode verificar em Ajuda › Procurar atualizações.',
+    setAutoUpdateDownload: 'Baixar atualizações em segundo plano',
+    setAutoUpdateDownloadDesc:
+      'Baixa novas versões silenciosamente em segundo plano e sugere reiniciar sem roubar o foco quando estiver pronto. A instalação só ocorre ao escolher Reiniciar e instalar.',
     updateChannel: 'Canal de atualização',
     channelStable: 'Estável',
     channelBeta: 'Beta',
@@ -9211,6 +9253,9 @@ export const strings = {
     setAutoUpdateCheck: 'Controlla automaticamente gli aggiornamenti',
     setAutoUpdateCheckDesc:
       "Se disattivato, GenOffice non cerca più nuove versioni all'avvio o in background. Puoi comunque controllare da Aiuto › Controlla aggiornamenti.",
+    setAutoUpdateDownload: 'Scarica gli aggiornamenti in background',
+    setAutoUpdateDownloadDesc:
+      'Scarica in silenzio le nuove versioni in background e propone il riavvio senza togliere il focus quando è pronto. L’installazione avviene solo scegliendo Riavvia e installa.',
     updateChannel: 'Canale di aggiornamento',
     channelStable: 'Stabile',
     channelBeta: 'Beta',
@@ -9860,6 +9905,9 @@ export const strings = {
     setAutoUpdateCheck: 'Automatycznie sprawdzaj aktualizacje',
     setAutoUpdateCheckDesc:
       'Po wyłączeniu GenOffice nie sprawdza nowych wersji przy uruchomieniu ani w tle. Nadal możesz sprawdzić ręcznie w Pomoc › Sprawdź aktualizacje.',
+    setAutoUpdateDownload: 'Pobieraj aktualizacje w tle',
+    setAutoUpdateDownloadDesc:
+      'Cicho pobiera nowe wersje w tle, a po zakończeniu proponuje ponowne uruchomienie bez odbierania fokusu. Instalacja następuje wyłącznie po kliknięciu Uruchom ponownie i zainstaluj.',
     updateChannel: 'Kanał aktualizacji',
     channelStable: 'Stabilny',
     channelBeta: 'Beta',
@@ -10503,6 +10551,9 @@ export const strings = {
     setAutoUpdateCheck: 'Automaticky kontrolovat aktualizace',
     setAutoUpdateCheckDesc:
       'Po vypnutí GenOffice nekontroluje nové verze při spuštění ani na pozadí. Ručně můžete zkontrolovat v Nápověda › Zkontrolovat aktualizace.',
+    setAutoUpdateDownload: 'Stahovat aktualizace na pozadí',
+    setAutoUpdateDownloadDesc:
+      'Tiše stáhne nové verze na pozadí a po dokončení nabídne restart bez odebrání fokusu. Instalace proběhne až po kliknutí na Restartovat a nainstalovat.',
     updateChannel: 'Kanál aktualizací',
     channelStable: 'Stabilní',
     channelBeta: 'Beta',
@@ -11144,6 +11195,9 @@ export const strings = {
     setAutoUpdateCheck: 'Automatisch controleren op updates',
     setAutoUpdateCheckDesc:
       'Uitgeschakeld controleert GenOffice niet meer op nieuwe versies bij het starten of op de achtergrond. Je kunt nog steeds controleren via Help › Controleren op updates.',
+    setAutoUpdateDownload: 'Updates op de achtergrond downloaden',
+    setAutoUpdateDownloadDesc:
+      'Downloadt nieuwe versies stil op de achtergrond en biedt herstarten aan zonder focus te stelen zodra alles klaar is. Installatie gebeurt alleen via Opnieuw opstarten en installeren.',
     updateChannel: 'Updatekanaal',
     channelStable: 'Stabiel',
     channelBeta: 'Bèta',
@@ -11788,6 +11842,9 @@ export const strings = {
     setAutoUpdateCheck: 'Semak kemas kini secara automatik',
     setAutoUpdateCheckDesc:
       'Apabila dimatikan, GenOffice tidak lagi menyemak versi baharu semasa dimulakan atau di latar belakang. Anda masih boleh menyemak melalui Bantuan › Semak Kemas Kini.',
+    setAutoUpdateDownload: 'Muat turun kemas kini di latar belakang',
+    setAutoUpdateDownloadDesc:
+      'Memuat turun versi baharu secara senyap di latar belakang dan memaklumkan mula semula tanpa mengambil fokus apabila sedia. Pemasangan hanya berlaku apabila anda memilih Mula semula & pasang.',
     updateChannel: 'Saluran Kemas Kini',
     channelStable: 'Stabil',
     channelBeta: 'Beta',
@@ -12430,6 +12487,9 @@ export const strings = {
     setAutoUpdateCheck: 'בדיקת עדכונים אוטומטית',
     setAutoUpdateCheckDesc:
       'כשהאפשרות כבויה, GenOffice לא בודקת גרסאות חדשות בהפעלה או ברקע. עדיין אפשר לבדוק ידנית דרך עזרה › בדוק עדכונים.',
+    setAutoUpdateDownload: 'הורדת עדכונים ברקע באופן אוטומטי',
+    setAutoUpdateDownloadDesc:
+      'מוריד גרסאות חדשות בשקט ברקע ומציע הפעלה מחדש בלי לגזול מיקוד כשהן מוכנות. ההתקנה מתבצעת רק בבחירה של הפעלה מחדש והתקנה.',
     updateChannel: 'ערוץ עדכונים',
     channelStable: 'יציב',
     channelBeta: 'בטא',
@@ -13051,6 +13111,9 @@ export const strings = {
     setAutoUpdateCheck: 'अपडेट अपने-आप जाँचें',
     setAutoUpdateCheckDesc:
       'बंद होने पर GenOffice शुरू होते समय या बैकग्राउंड में नए संस्करण नहीं जाँचता। आप फिर भी सहायता › अपडेट जांचें से जाँच सकते हैं।',
+    setAutoUpdateDownload: 'बैकग्राउंड में अपडेट अपने-आप डाउनलोड करें',
+    setAutoUpdateDownloadDesc:
+      'नए संस्करण बैकग्राउंड में चुपचाप डाउनलोड करता है और तैयार होने पर फ़ोकस लिए बिना पुनरारंभ का विकल्प दिखाता है। इंस्टॉल तभी होता है जब आप पुनरारंभ और इंस्टॉल चुनें।',
     updateChannel: 'अपडेट चैनल',
     channelStable: 'स्थिर',
     channelBeta: 'बीटा',
@@ -13680,6 +13743,9 @@ export const strings = {
     setAutoUpdateCheck: '自動檢查更新',
     setAutoUpdateCheckDesc:
       '關閉後，啟動時與背景都不再檢查新版本；仍可在「說明 › 檢查更新」中手動檢查。',
+    setAutoUpdateDownload: '在背景自動下載更新',
+    setAutoUpdateDownloadDesc:
+      '發現新版本時先在背景靜默下載，準備就緒後再不搶奪焦點地提示重新啟動安裝。一般關閉應用程式時不會安裝。',
     updateChannel: '更新通道',
     channelStable: '穩定版',
     channelBeta: 'Beta 版',

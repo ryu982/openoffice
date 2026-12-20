@@ -161,4 +161,58 @@ describe('Settings → About', () => {
     const distinct = new Set(LANGS.map((lang) => strings[lang].viewOnGitHub))
     expect(distinct.size).toBeGreaterThanOrEqual(LANGS.length - 2)
   })
+
+  it('toggles background update downloads and disables it when automatic checking is off', async () => {
+    const setAutoUpdateCheck = vi.fn(async () => undefined)
+    const setAutoUpdateDownload = vi.fn(async () => undefined)
+    const api = window.aiOffice as unknown as Record<string, unknown>
+    api.getAutoUpdateCheck = async () => true
+    api.getAutoUpdateDownload = async () => false
+    api.setAutoUpdateCheck = setAutoUpdateCheck
+    api.setAutoUpdateDownload = setAutoUpdateDownload
+
+    await openAbout('en')
+
+    const checkSwitch = host.querySelector<HTMLButtonElement>(
+      `button[role="switch"][aria-label="${strings.en.setAutoUpdateCheck}"]`,
+    )!
+    const downloadSwitch = host.querySelector<HTMLButtonElement>(
+      `button[role="switch"][aria-label="${strings.en.setAutoUpdateDownload}"]`,
+    )!
+
+    expect(checkSwitch.getAttribute('aria-checked')).toBe('true')
+    expect(downloadSwitch.disabled).toBe(false)
+    expect(downloadSwitch.getAttribute('aria-checked')).toBe('false')
+
+    await act(async () => {
+      downloadSwitch.click()
+      await Promise.resolve()
+    })
+    expect(downloadSwitch.getAttribute('aria-checked')).toBe('true')
+    expect(setAutoUpdateDownload).toHaveBeenCalledWith(true)
+
+    // turning off automatic checking disables the background download switch
+    await act(async () => {
+      checkSwitch.click()
+      await Promise.resolve()
+    })
+    expect(setAutoUpdateCheck).toHaveBeenCalledWith(false)
+    expect(downloadSwitch.disabled).toBe(true)
+    expect(downloadSwitch.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('has background update download labels in every UI language', () => {
+    for (const lang of LANGS) {
+      expect(strings[lang].setAutoUpdateDownload, `${lang}.label`).not.toBe('')
+      expect(strings[lang].setAutoUpdateDownloadDesc, `${lang}.desc`).not.toBe('')
+      if (lang !== 'en') {
+        expect(strings[lang].setAutoUpdateDownload, `${lang}.label`).not.toBe(
+          strings.en.setAutoUpdateDownload,
+        )
+        expect(strings[lang].setAutoUpdateDownloadDesc, `${lang}.desc`).not.toBe(
+          strings.en.setAutoUpdateDownloadDesc,
+        )
+      }
+    }
+  })
 })

@@ -40,6 +40,7 @@ import {
   isUpdateWindowOpen,
   pushUpdateState,
   setUpdateParentWindow,
+  setUpdateState,
   showUpdateWindow,
 } from './update-window'
 import { normalizeReleaseNotes } from './update-notes'
@@ -939,6 +940,8 @@ export function initAutoUpdater(
   initialChannel: UpdateChannel = 'stable',
   /** Settings › "Check for updates automatically"; read at every background check (genoffice#2127) */
   autoCheckEnabled: () => boolean = () => true,
+  /** Settings › "Download updates in the background"; read when a background check finds a new version */
+  autoDownloadEnabled: () => boolean = () => false,
 ): void {
   if (started) return
   started = true
@@ -1028,6 +1031,11 @@ export function initAutoUpdater(
   // paths funnel into failDownload() and the in-flight flag dedupes them
   let failedAttempts = 0
   let downloadInFlight = false
+  // true while the running download was started silently in the background
+  let backgroundDownload = false
+  // version whose silent background downloads hit MANUAL_FALLBACK_AFTER — keep
+  // later periodic rechecks quiet while manual checks and Settings still work
+  let backgroundFailedVersion: string | null = null
   // where latestSeenVersion got to, so re-opening the window for the same
   // version (a manual check after "later") resumes there instead of offering
   // "Update Now" over a download that is running or already finished
@@ -1146,9 +1154,15 @@ export function initAutoUpdater(
 
   const failDownload = (): void => {
     if (!downloadInFlight) return
+    const wasBackground = backgroundDownload && !isUpdateWindowOpen()
     downloadInFlight = false
+    backgroundDownload = false
     failedAttempts += 1
-    setPhase({ phase: failedAttempts >= MANUAL_FALLBACK_AFTER ? 'manual' : 'error' })
+    const nextPhase: UpdatePhase = failedAttempts >= MANUAL_FALLBACK_AFTER ? 'manual' : 'error'
+    if (wasBackground && nextPhase === 'manual') {
+      backgroundFailedVersion = latestSeenVersion
+    }
+    setPhase({ phase: nextPhase })
   }
 
   // electron-updater cannot discard a finished download, so a package from
@@ -1166,28 +1180,39 @@ export function initAutoUpdater(
     macStaged = null
     failedAttempts = 0
     downloadInFlight = false
+    backgroundDownload = false
+    backgroundFailedVersion = null
     phase = 'available'
     percent = 0
     clearUpdateState()
   }
 
-  const actions = {
-    onDownload: () => {
-      if (phase === 'downloading' || phase === 'downloaded') return
-      if (!selfUpdates) {
-        void shell.openExternal(manualDownloadUrlFor(latestSeenVersion))
-        return
-      }
-      downloadInFlight = true
+  const beginDownload = (silent: boolean): void => {
+    if (phase === 'downloading' || phase === 'downloaded') return
+    if (!selfUpdates) {
+      if (!silent) void shell.openExternal(manualDownloadUrlFor(latestSeenVersion))
+      return
+    }
+    backgroundDownload = silent
+    downloadInFlight = true
+    if (silent && latestSeenVersion !== null) {
+      phase = 'downloading'
+      percent = 0
+      setUpdateState(windowState(latestSeenVersion), actions)
+    } else {
       setPhase({ phase: 'downloading', percent: 0 })
-      const gen = ++downloadGen
-      downloadToken = new CancellationToken()
-      autoUpdater.downloadUpdate(downloadToken).catch((err) => {
-        if (gen !== downloadGen) return
-        log('download failed:', err?.message ?? err)
-        failDownload()
-      })
-    },
+    }
+    const gen = ++downloadGen
+    downloadToken = new CancellationToken()
+    autoUpdater.downloadUpdate(downloadToken).catch((err) => {
+      if (gen !== downloadGen) return
+      log('download failed:', err?.message ?? err)
+      failDownload()
+    })
+  }
+
+  const actions = {
+    onDownload: () => beginDownload(false),
     onInstall: () => {
       closeUpdateWindow()
       if (latestSeenVersion === null || phase !== 'downloaded') return
@@ -1225,12 +1250,14 @@ export function initAutoUpdater(
       // an explicit check still owes feedback: bring back the flow in progress
       // (a background recheck stays quiet)
       if (manualCheckInFlight && !isUpdateWindowOpen()) {
+        backgroundDownload = false
         showUpdateWindow(getWindow(), windowState(latestSeenVersion ?? info.version), actions)
       }
       return
     }
     if (!sameVersionRecheck) {
       failedAttempts = 0
+      backgroundFailedVersion = null
       // a Mac swap that did not take is not retried: nothing about it would
       // change on a second try (the install-failed wording is the Windows
       // installer's)
@@ -1255,6 +1282,31 @@ export function initAutoUpdater(
     // in-progress download or a terminal 'manual' fallback back to the
     // "Update Now" offer
     if (sameVersionRecheck && isUpdateWindowOpen()) return
+    // a background recheck while this version is already downloading silently
+    // (or already gave up after repeated background download failures) stays
+    // quiet; an explicit check still opens the window below
+    if (
+      sameVersionRecheck &&
+      !manualCheckInFlight &&
+      (downloadInFlight || backgroundFailedVersion === info.version)
+    ) {
+      return
+    }
+    // background auto-download: fetch quietly without opening the window until
+    // update-downloaded brings "Restart & Install" unfocused (decision 0077
+    // still governs installation — never on an ordinary quit)
+    const shouldBackgroundDownload =
+      !manualCheckInFlight &&
+      !isUpdateWindowOpen() &&
+      autoCheckEnabled() &&
+      autoDownloadEnabled() &&
+      (phase === 'available' || (phase === 'error' && failedAttempts < MANUAL_FALLBACK_AFTER))
+    if (shouldBackgroundDownload) {
+      log('starting background download for', info.version)
+      beginDownload(true)
+      return
+    }
+    backgroundDownload = false
     showUpdateWindow(getWindow(), windowState(info.version), actions)
   })
 
@@ -1270,11 +1322,12 @@ export function initAutoUpdater(
     }
     log('downloaded:', info.version)
     downloadInFlight = false
+    backgroundDownload = false
     failedAttempts = 0
     setPhase({ phase: 'downloaded', percent: 100, visibleInstall: adminPromptExpected() })
-    // A download finished behind a minimized window would otherwise wait,
-    // unseen, in Settings > About: bring "Restart & Install" back, without
-    // taking the focus from whatever the user is typing in.
+    // A download finished behind a minimized window (or a silent background
+    // download) would otherwise wait, unseen, in Settings > About: bring
+    // "Restart & Install" up without taking focus from what the user is editing.
     if (!isUpdateWindowOpen()) {
       showUpdateWindow(getWindow(), windowState(info.version), actions, { inactive: true })
     }

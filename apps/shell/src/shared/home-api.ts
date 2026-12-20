@@ -344,6 +344,9 @@ export interface HomeApi {
   /** whether the launch and periodic background update checks run (default on) */
   getAutoUpdateCheck(): Promise<boolean>
   setAutoUpdateCheck(on: boolean): Promise<void>
+  /** whether background update checks also download updates silently before prompting to restart (default off) */
+  getAutoUpdateDownload(): Promise<boolean>
+  setAutoUpdateDownload(on: boolean): Promise<void>
   /** a tab asked for the settings modal (composer model chip → AI Model section) */
   onOpenSettings(handler: (target: { section: string; field?: string }) => void): () => void
   /** app version (from package.json / electron app.getVersion) */
@@ -652,6 +655,8 @@ export const HOME_CHANNELS = {
   setUpdateChannel: 'home:set-update-channel',
   getAutoUpdateCheck: 'home:get-auto-update-check',
   setAutoUpdateCheck: 'home:set-auto-update-check',
+  getAutoUpdateDownload: 'home:get-auto-update-download',
+  setAutoUpdateDownload: 'home:set-auto-update-download',
   openSettings: 'home:open-settings',
   getAppVersion: 'home:get-app-version',
   onboardingSeen: 'home:onboarding-seen',
