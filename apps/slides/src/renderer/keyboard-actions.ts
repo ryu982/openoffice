@@ -224,18 +224,34 @@ export function handleGlobalKeydown(
       }
     }
   }
-  // Zoom shortcut fallback
-  if (mod && !inField && (e.key === '=' || e.key === '+')) {
+  // Document zoom shortcut fallback (Ctrl+Alt+=/-/0 on Win/Linux, Cmd+Ctrl+=/-/0 on macOS;
+  // plain Ctrl/Cmd+=/-/0 is owned globally by shell interface scale)
+  const docZoomMod = mac ? e.metaKey && e.ctrlKey && !e.altKey : e.ctrlKey && e.altKey && !e.metaKey
+  if (
+    docZoomMod &&
+    !inField &&
+    (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd')
+  ) {
     e.preventDefault()
     ctx.setZoom(nextPreset)
     return
   }
-  if (mod && !inField && e.key === '-') {
+  if (
+    docZoomMod &&
+    !inField &&
+    !e.shiftKey &&
+    (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract')
+  ) {
     e.preventDefault()
     ctx.setZoom(prevPreset)
     return
   }
-  if (mod && !inField && e.key === '0') {
+  if (
+    docZoomMod &&
+    !inField &&
+    !e.shiftKey &&
+    (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')
+  ) {
     e.preventDefault()
     ctx.setZoom(1)
     return

@@ -174,9 +174,9 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'toggle-field-codes', group: 'review', labelKey: 'appToggleFieldCodes', keys: '⌥F9' },
 
   // ---- View ----
-  { id: 'zoom-in', group: 'view', labelKey: 'ribbonZoomIn', keys: '⌘=' },
-  { id: 'zoom-out', group: 'view', labelKey: 'ribbonZoomOut', keys: '⌘-' },
-  { id: 'zoom-100', group: 'view', labelKey: 'ribbonZoom100Tip', keys: '⌘0' },
+  { id: 'zoom-in', group: 'view', labelKey: 'ribbonZoomIn', keys: '⌃⌘=', win: 'Ctrl+Alt+=' },
+  { id: 'zoom-out', group: 'view', labelKey: 'ribbonZoomOut', keys: '⌃⌘-', win: 'Ctrl+Alt+-' },
+  { id: 'zoom-100', group: 'view', labelKey: 'ribbonZoom100Tip', keys: '⌃⌘0', win: 'Ctrl+Alt+0' },
   // Word for Mac uses ⌘8 for the ¶ toggle, Windows Ctrl+Shift+8; both work
   {
     id: 'formatting-marks',

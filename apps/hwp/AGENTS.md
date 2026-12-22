@@ -4,7 +4,7 @@
 
 ## 맡은 범위
 
-- 렌더러(`src/renderer/`): 편집기를 담는 틀(`App.tsx`), 저장 한 번의 순서(`save-flow.ts`), 편집기에 넘기는 시작 설정(`studio-settings.ts`), 틀 주변의 알림 문구(`i18n/`), 메모 목록과 평문 편집기(`MemoPanel.tsx`, 결정 0072), 왼쪽 작업창 틀(`workpane/WorkpaneSide.tsx`)과 개요 탭(`workpane/OutlineTab.tsx`)·찾기 탭(`workpane/FindTab.tsx`, 결정 0172), 앱 쪽 메모 모달 스킨(`dialog-theme.css`).
+- 렌더러(`src/renderer/`): 편집기를 담는 틀(`App.tsx`, 호스트의 `--ui-scale`을 `rhwp-studio` iframe으로 미러링하고 `studio-plugin/ui-scale-theme.mjs`가 메뉴·도구 모음·상태 표시줄·대화상자·오른쪽 클릭 메뉴만 확대/축소하며 `#editor-area` 본문은 그대로 둔다), 저장 한 번의 순서(`save-flow.ts`), 편집기에 넘기는 시작 설정(`studio-settings.ts`), 틀 주변의 알림 문구(`i18n/`), 메모 목록과 평문 편집기(`MemoPanel.tsx`, 결정 0072), 왼쪽 작업창 틀(`workpane/WorkpaneSide.tsx`)과 개요 탭(`workpane/OutlineTab.tsx`)·찾기 탭(`workpane/FindTab.tsx`, 결정 0172), 앱 쪽 메모 모달 스킨(`dialog-theme.css`).
 - AI 창(`src/renderer/ai/`): 창 화면(`AiPanel.tsx`), AI에게 주는 도구와 지시문(`hwp-skill.ts`, 지시문 구역 `system-sections.ts`, 실행 계획과 서랍 표 `run-plan.ts`, 서랍 판정과 감싸개 `tool-drawers.ts`), 편집기 안 플러그인을 부르는 통로(`agent-bridge.ts`), 첨부 파일을 읽는 도구(`files-skill.ts`)와 첨부 표시(`attachments.tsx`), 편집기에서 선택한 부분 다루기(`selection-scope.ts`).
 - 문서 점검(`src/renderer/check/DocCheckPanel.tsx`): 행안부 행정문서 가이드라인에 맞는지 짚어 주는 창. 규칙과 판정은 `@genoffice/doc-rules`가 하고, 이 모듈은 플러그인에서 문서 프로필을 받아 넘기고 결과를 보여 준다(읽기 전용).
 - 편집기 안에서 도는 플러그인(`studio-plugin/agent-plugin.mjs`): AI가 시킨 읽기·찾기·바꾸기·문단 넣기와 지우기·표 넣기·그림 넣기·있는 표 읽기와 칸 채우기·체크 상자 채우기·표의 행과 열 넣고 빼기·표 통째로 지우기·서식 바꾸기·스타일 만들기와 고치기·스타일 여럿을 만들어 문단에 한 번에 걸기·표 칸 배경색·테두리·세로 정렬 바꾸기·제목 상자 만들기·쪽 번호 매기기·한 줄짜리 머리말과 꼬리말 쓰기·칸 합치기와 나누기·누름틀 채우기·각주와 미주 넣고 고치고 지우기·본문 수식 읽고 고치고 지우기·각주와 미주 모양 바꾸기·쪽 설정 바꾸기·번호와 글머리표 걸기·문서 서식 읽기(첨부한 한글 문서 포함)와 같은 모양 문단 한꺼번에 서식 걸기·차례 넣기와 쪽 번호 다시 쓰기·되돌리기를 편집기의 문서에 하고, 바뀐 곳을 편집기 화면에 보여 준다.

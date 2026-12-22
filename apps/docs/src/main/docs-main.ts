@@ -7200,17 +7200,17 @@ export function buildDocsMenu(): void {
       submenu: [
         {
           label: tm('menuZoomIn'),
-          accelerator: 'CmdOrCtrl+=',
+          accelerator: isMac ? 'Cmd+Ctrl+=' : 'CmdOrCtrl+Alt+=',
           click: () => sendCommand('zoom-in'),
         },
         {
           label: tm('menuZoomOut'),
-          accelerator: 'CmdOrCtrl+-',
+          accelerator: isMac ? 'Cmd+Ctrl+-' : 'CmdOrCtrl+Alt+-',
           click: () => sendCommand('zoom-out'),
         },
         {
           label: tm('menuZoom100'),
-          accelerator: 'CmdOrCtrl+0',
+          accelerator: isMac ? 'Cmd+Ctrl+0' : 'CmdOrCtrl+Alt+0',
           click: () => sendCommand('zoom-100'),
         },
         {

@@ -399,6 +399,8 @@ export interface HomeApi {
   /** interface scale (1 = 100%), the same value as View → Interface Zoom */
   getUiScale(): Promise<number>
   setUiScale(scale: number): Promise<number>
+  /** live updates when the interface scale changes via keyboard shortcut or View menu */
+  onUiScaleChanged?(cb: (scale: number) => void): () => void
   /** effective default save folder for new/untitled files (configured in userData/app-settings.json, falls back to <Documents>/GenOffice) */
   getDefaultSaveDir(): Promise<string>
   /** directory picker to change the default save folder; resolves to the new folder, or null when canceled or the pick was unusable */
@@ -677,6 +679,7 @@ export const HOME_CHANNELS = {
   setDocDefaultZoom: 'home:set-doc-default-zoom',
   getUiScale: 'home:get-ui-scale',
   setUiScale: 'home:set-ui-scale',
+  uiScaleChanged: 'home:ui-scale-changed',
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',

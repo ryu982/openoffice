@@ -14122,3 +14122,22 @@ tr > .page-gap-cut {
 .rb-field-item:hover {
   background: var(--color-bg-subtle);
 }
+
+/* Interface scale (issue #1913).
+ *
+ * Chrome surfaces opt in individually; the document canvas (`.editor-area` /
+ * `.editor-scroll` / `.page-wrap`) stays untouched so interface scale and
+ * per-document zoom stay independent. Context-menu children zoom inside the
+ * viewport-anchored `.ctx-menu` shell so right-click coordinates never drift. */
+.ribbon,
+.status-bar,
+.ai-dock,
+.find-panel,
+.nav-pane,
+.comments-pane,
+.styles-pane,
+.read-exit,
+.modal-backdrop > .modal,
+.ctx-menu > * {
+  zoom: var(--ui-scale, 1);
+}

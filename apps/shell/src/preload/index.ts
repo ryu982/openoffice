@@ -594,6 +594,13 @@ const homeApi: HomeApi = {
     const value: unknown = await ipcRenderer.invoke(HOME_CHANNELS.setUiScale, scale)
     return typeof value === 'number' ? value : 1
   },
+  onUiScaleChanged(cb) {
+    const handler = (_event: Electron.IpcRendererEvent, value: unknown): void => {
+      if (typeof value === 'number' && Number.isFinite(value)) cb(value)
+    }
+    ipcRenderer.on(HOME_CHANNELS.uiScaleChanged, handler)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.uiScaleChanged, handler)
+  },
   async getDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getDefaultSaveDir)
     return typeof result === 'string' ? result : ''

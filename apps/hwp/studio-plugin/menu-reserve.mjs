@@ -37,7 +37,7 @@ const ON = `:root[${DIALOG_THEME_ATTRIBUTE}][${MENU_RESERVE_ATTRIBUTE}]`
 export const MENU_RESERVE_CSS = `
 ${ON} #menu-bar::after {
   content: '';
-  flex: 0 0 var(${MENU_RESERVE_PROPERTY}, 0px);
+  flex: 0 0 calc(var(${MENU_RESERVE_PROPERTY}, 0px) / var(--ui-scale, 1));
   order: 1;
   margin-inline-start: auto;
 }
@@ -188,8 +188,17 @@ export function createMenuReserve(doc = globalThis.document) {
       watchedBar = bar
     }
     if (!skin && root && typeof win?.MutationObserver === 'function') {
-      skin = new win.MutationObserver(() => tell(evaluate()))
-      skin.observe(root, { attributes: true, attributeFilter: [DIALOG_THEME_ATTRIBUTE] })
+      let observedSkin = root.hasAttribute(DIALOG_THEME_ATTRIBUTE)
+      let observedScale = root.style.getPropertyValue('--ui-scale').trim()
+      skin = new win.MutationObserver(() => {
+        const nextSkin = root.hasAttribute(DIALOG_THEME_ATTRIBUTE)
+        const nextScale = root.style.getPropertyValue('--ui-scale').trim()
+        if (nextSkin === observedSkin && nextScale === observedScale) return
+        observedSkin = nextSkin
+        observedScale = nextScale
+        tell(evaluate())
+      })
+      skin.observe(root, { attributes: true, attributeFilter: [DIALOG_THEME_ATTRIBUTE, 'style'] })
     }
   }
 

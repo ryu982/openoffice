@@ -44,13 +44,16 @@ import { tabStripOverlay } from './title-bar-overlay'
 import { shellWindowBackground } from './window-background'
 import { installPointerSize } from './pointer-size'
 import {
+  UI_SCALE_DEFAULT,
   applyUiScaleTo,
   applyUiScaleToAll,
   changeUiScale,
   onUiScaleChanged,
   readUiScale,
   setUiScale,
+  stepUiScale,
 } from './ui-scale'
+import { UI_ZOOM_ACCEL, docZoomAccelerators, uiScaleShortcutOf } from './ui-scale-shortcut'
 import menuDocxIcon1x from './assets/menu-docx.png?asset'
 import menuDocxIcon2x from './assets/menu-docx@2x.png?asset'
 import menuXlsxIcon1x from './assets/menu-xlsx.png?asset'
@@ -6000,35 +6003,40 @@ function applyMenuFor(kind: TabKind): void {
 
 /**
  * The View › interface-scale items, shared by the home menu and every editor
- * tab. CmdOrCtrl+Alt (not Shift): Shift+= is Sheets insert-cells and Docs
- * superscript, and the View menu now exists on editor tabs too, where those
- * accelerators are taken.
- *
- * On macOS it is Cmd+Ctrl instead: Sheets binds Cmd+Opt+- / Cmd+Opt+0 to the
- * Excel-for-Mac border chords and the sheet swallows Cmd+Opt+= as well, so the
- * Option chords never reached this menu on the one tab the scale applies to.
+ * tab. Keyboard presses (`Ctrl`/`Cmd` + `+`/`=`/`-`/`0`) are intercepted ahead
+ * of every renderer in `installUiScale()` via `before-input-event`, so the menu
+ * items show the accelerator with `registerAccelerator: false` (clicking the
+ * menu still runs `changeUiScale`, while keyboard presses never double-fire).
+ * Per-document zoom uses `DOC_ZOOM_ACCEL` (`Ctrl+Alt` / macOS `Cmd+Ctrl`).
  */
-const UI_ZOOM_ACCEL =
-  process.platform === 'darwin'
-    ? { in: 'Cmd+Ctrl+=', out: 'Cmd+Ctrl+-', reset: 'Cmd+Ctrl+0' }
-    : { in: 'CmdOrCtrl+Alt+=', out: 'CmdOrCtrl+Alt+-', reset: 'CmdOrCtrl+Alt+0' }
+const DOC_ZOOM_ACCEL = docZoomAccelerators(process.platform)
+
+const UI_ZOOM_IN_ID = 'ieum-ui-zoom-in'
+const UI_ZOOM_OUT_ID = 'ieum-ui-zoom-out'
+const UI_ZOOM_RESET_ID = 'ieum-ui-zoom-reset'
 
 function uiScaleMenuItems(): MenuItemConstructorOptions[] {
   return [
     {
+      id: UI_ZOOM_IN_ID,
       label: tm('menuUiZoomIn'),
       accelerator: UI_ZOOM_ACCEL.in,
+      registerAccelerator: false,
       click: () => changeUiScale(APP_SETTINGS_PATH(), 1),
     },
     {
+      id: UI_ZOOM_OUT_ID,
       label: tm('menuUiZoomOut'),
       accelerator: UI_ZOOM_ACCEL.out,
+      registerAccelerator: false,
       click: () => changeUiScale(APP_SETTINGS_PATH(), -1),
     },
     { type: 'separator' },
     {
+      id: UI_ZOOM_RESET_ID,
       label: tm('menuUiZoomReset'),
       accelerator: UI_ZOOM_ACCEL.reset,
+      registerAccelerator: false,
       click: () => changeUiScale(APP_SETTINGS_PATH(), 0),
     },
   ]
@@ -6051,7 +6059,7 @@ function withViewMenu(): void {
   const menu = Menu.getApplicationMenu()
   if (!menu) return
   const hasScale = menu.items.some((item) =>
-    item.submenu?.items.some((i) => i.accelerator === UI_ZOOM_ACCEL.in),
+    item.submenu?.items.some((i) => i.id === UI_ZOOM_IN_ID),
   )
   if (hasScale) return
   const view = menu.items.find((item) => item.label === tm('menuView'))
@@ -6101,6 +6109,15 @@ function installUiScale(): void {
   currentUiScale = readUiScale(APP_SETTINGS_PATH())
   app.on('web-contents-created', (_event, contents) => {
     contents.on('did-finish-load', () => applyUiScaleTo(contents, currentUiScale))
+    contents.on('before-input-event', (event, input) => {
+      if (contents.getURL().startsWith('devtools://')) return
+      const dir = uiScaleShortcutOf(input, process.platform)
+      if (dir === null) return
+      event.preventDefault()
+      const target = dir === 0 ? UI_SCALE_DEFAULT : stepUiScale(currentUiScale, dir)
+      if (input.isAutoRepeat && target === currentUiScale) return
+      changeUiScale(APP_SETTINGS_PATH(), dir)
+    })
   })
   applyUiScaleToAll(currentUiScale)
   // A scale change moves the tab strip, so the editor views below it have to
@@ -6110,6 +6127,9 @@ function installUiScale(): void {
     tabManager?.layout()
     filePanelScaleChanged()
     refreshTitleBarOverlay()
+    if (shellWindow && !shellWindow.isDestroyed()) {
+      shellWindow.webContents.send(HOME_CHANNELS.uiScaleChanged, scale)
+    }
   })
 }
 
@@ -10253,9 +10273,9 @@ function buildEpubMenu(): void {
     {
       label: labels.view,
       submenu: [
-        bookKey(labels.actualSize, 'CmdOrCtrl+0', 'zoom-reset'),
-        bookKey(labels.zoomIn, 'CmdOrCtrl+=', 'zoom-in'),
-        bookKey(labels.zoomOut, 'CmdOrCtrl+-', 'zoom-out'),
+        bookKey(labels.actualSize, DOC_ZOOM_ACCEL.reset, 'zoom-reset'),
+        bookKey(labels.zoomIn, DOC_ZOOM_ACCEL.in, 'zoom-in'),
+        bookKey(labels.zoomOut, DOC_ZOOM_ACCEL.out, 'zoom-out'),
         { type: 'separator' },
         { role: 'togglefullscreen', label: labels.fullscreen },
       ],
@@ -10489,8 +10509,8 @@ function buildDiagramMenu(): void {
       label: labels.view,
       submenu: [
         { label: labels.actualSize, click: toDiagram('zoom-reset') },
-        diagramKey(labels.zoomIn, 'CmdOrCtrl+=', 'zoom-in'),
-        diagramKey(labels.zoomOut, 'CmdOrCtrl+-', 'zoom-out'),
+        diagramKey(labels.zoomIn, DOC_ZOOM_ACCEL.in, 'zoom-in'),
+        diagramKey(labels.zoomOut, DOC_ZOOM_ACCEL.out, 'zoom-out'),
         { label: tm('menuZoomFit'), click: toDiagram('zoom-fit') },
         { type: 'separator' },
         { role: 'togglefullscreen', label: labels.fullscreen },
@@ -10708,13 +10728,13 @@ function buildWhiteboardMenu(): void {
       submenu: [
         {
           label: labels.zoomIn,
-          accelerator: 'CmdOrCtrl+=',
+          accelerator: DOC_ZOOM_ACCEL.in,
           registerAccelerator: false,
           click: toBoard('zoom-in'),
         },
         {
           label: labels.zoomOut,
-          accelerator: 'CmdOrCtrl+-',
+          accelerator: DOC_ZOOM_ACCEL.out,
           registerAccelerator: false,
           click: toBoard('zoom-out'),
         },
@@ -10805,13 +10825,13 @@ function buildImageMenu(): void {
       submenu: [
         {
           label: labels.zoomIn,
-          accelerator: 'CmdOrCtrl+=',
+          accelerator: DOC_ZOOM_ACCEL.in,
           registerAccelerator: false,
           click: toImage('zoom-in'),
         },
         {
           label: labels.zoomOut,
-          accelerator: 'CmdOrCtrl+-',
+          accelerator: DOC_ZOOM_ACCEL.out,
           registerAccelerator: false,
           click: toImage('zoom-out'),
         },

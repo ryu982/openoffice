@@ -10661,15 +10661,32 @@ export default function App() {
         } else if (k === 'p' && !e.shiftKey) {
           e.preventDefault()
           openPrintDlg()
-        } else if (e.key === '=' || e.key === '+') {
+        } else if (
+          (/mac/i.test(navigator.platform)
+            ? e.metaKey && e.ctrlKey && !e.altKey
+            : e.ctrlKey && e.altKey && !e.metaKey) &&
+          (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd')
+        ) {
           e.preventDefault()
           if (pageGridOn) setPageGridSize((sz) => stepPageGridSize(sz, 1))
           else zoomIn()
-        } else if (e.key === '-') {
+        } else if (
+          (/mac/i.test(navigator.platform)
+            ? e.metaKey && e.ctrlKey && !e.altKey
+            : e.ctrlKey && e.altKey && !e.metaKey) &&
+          !e.shiftKey &&
+          (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract')
+        ) {
           e.preventDefault()
           if (pageGridOn) setPageGridSize((sz) => stepPageGridSize(sz, -1))
           else zoomOut()
-        } else if (e.key === '0') {
+        } else if (
+          (/mac/i.test(navigator.platform)
+            ? e.metaKey && e.ctrlKey && !e.altKey
+            : e.ctrlKey && e.altKey && !e.metaKey) &&
+          !e.shiftKey &&
+          (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')
+        ) {
           e.preventDefault()
           if (!pageGridOn) chooseFit('width')
         }

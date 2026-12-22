@@ -7830,3 +7830,19 @@ button.ai-overview-term-page:hover {
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+/* Interface scale (issue #1913).
+ *
+ * Chrome surfaces opt in individually; `.pdf-scroll` and `.pdf-page` stay
+ * untouched so interface scale and PDF document zoom stay independent. */
+.ribbon,
+.status-bar,
+.ai-dock,
+.pdf-thumbs,
+.pdf-side-reopen,
+.pdf-search-bar,
+.pdf-disk-change-bar,
+.pdf-sig-banner,
+.pdf-modal-mask > .pdf-modal {
+  zoom: var(--ui-scale, 1);
+}

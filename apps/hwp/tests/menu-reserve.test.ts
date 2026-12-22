@@ -77,7 +77,9 @@ describe('HWP menu-row slot for the app buttons', () => {
 
   it('holds the slot before the toolbox toggle, only while the app skin and the slot are on', () => {
     expect(MENU_RESERVE_CSS).toContain('#menu-bar::after')
-    expect(MENU_RESERVE_CSS).toContain(`flex: 0 0 var(${MENU_RESERVE_PROPERTY}, 0px)`)
+    expect(MENU_RESERVE_CSS).toContain(
+      `flex: 0 0 calc(var(${MENU_RESERVE_PROPERTY}, 0px) / var(--ui-scale, 1))`,
+    )
     expect(MENU_RESERVE_CSS).toContain('#menu-bar > .menu-toolbox-toggle')
     const selectors = MENU_RESERVE_CSS.split('{')
       .slice(0, -1)

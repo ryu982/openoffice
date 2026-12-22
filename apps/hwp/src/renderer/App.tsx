@@ -37,6 +37,7 @@ import {
   MEMO_REMOVED_EVENT,
   MISSING_FONTS_EVENT,
 } from '../../studio-plugin/agent-plugin.mjs'
+import { UI_SCALE_PROPERTY, syncStudioUiScale } from '../../studio-plugin/ui-scale-theme.mjs'
 import {
   BIBLIOGRAPHY_COMMAND_EVENT,
   MACRO_COMMAND_EVENT,
@@ -468,6 +469,10 @@ export default function App() {
           return
         }
         editorRef.current = editor
+        syncStudioUiScale(
+          editor.element.contentDocument,
+          document.documentElement.style.getPropertyValue(UI_SCALE_PROPERTY),
+        )
         stopDrop = openDocumentsDroppedOn(editor.element, (files) =>
           window.hwpApi.openDroppedDocuments(files),
         )
@@ -531,6 +536,34 @@ export default function App() {
       stopDrop?.()
       editor?.destroy()
     }
+  }, [])
+
+  // Mirror the shell's `--ui-scale` from this host webContents into the embedded
+  // rhwp-studio iframe so its menu bar, icon toolbar, style bar and status bar
+  // scale live alongside the host chrome (studio-plugin/ui-scale-theme.mjs).
+  useEffect(() => {
+    const root = document.documentElement
+    const push = (): void => {
+      try {
+        syncStudioUiScale(
+          editorRef.current?.element.contentDocument,
+          root.style.getPropertyValue(UI_SCALE_PROPERTY),
+        )
+      } catch {
+        // Cross-origin or detached iframe cannot be styled directly.
+      }
+    }
+    push()
+    if (typeof MutationObserver !== 'function') return
+    let last = root.style.getPropertyValue(UI_SCALE_PROPERTY).trim()
+    const observer = new MutationObserver(() => {
+      const next = root.style.getPropertyValue(UI_SCALE_PROPERTY).trim()
+      if (next === last) return
+      last = next
+      push()
+    })
+    observer.observe(root, { attributes: true, attributeFilter: ['style'] })
+    return () => observer.disconnect()
   }, [])
 
   // a document can arrive after the load call gave up or failed (a password

@@ -9758,3 +9758,26 @@ body.show-curtain::after {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* Interface scale (issue #1913).
+ *
+ * Chrome surfaces opt in individually; the slide stage (`.stage-scale` /
+ * Konva canvas) stays untouched so interface scale and slide zoom never
+ * compound. Context-menu items zoom inside their fixed-coordinate container
+ * so right-click menus stay anchored at the pointer. */
+.ribbon,
+.status-bar,
+.ai-dock,
+.slide-list,
+.outline-pane,
+.notes-pane,
+.format-pane,
+.comments-pane,
+.ieum-tweaks-panel,
+.reading-bar,
+.stage-ai-bar,
+.modal-backdrop > .modal,
+.ctx-menu > :not(.ctx-sub-host),
+.ctx-sub-host > .ctx-item {
+  zoom: var(--ui-scale, 1);
+}

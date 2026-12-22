@@ -1037,6 +1037,13 @@ export const ADDED_SHORTCUTS = [
   [{ key: 'u', code: 'KeyU', alt: true, shift: true }, 'format:underline'],
   // as in the app's other editors; on a Mac, Cmd+H (hide) never reaches the page
   [{ key: 'h', code: 'KeyH', ctrl: true }, 'edit:find-replace'],
+  // Document zoom chords moved off plain Ctrl+/-/0 (now owned by shell interface scale);
+  // Ctrl+Alt+0 remains Hangul's tenth style and Ctrl+G,Q remains 100% zoom.
+  [{ key: '=', code: 'Equal', ctrl: true, alt: true }, 'view:zoom-in'],
+  [{ key: '+', code: 'Equal', ctrl: true, alt: true, shift: true }, 'view:zoom-in'],
+  [{ key: '+', code: 'NumpadAdd', ctrl: true, alt: true }, 'view:zoom-in'],
+  [{ key: '-', code: 'Minus', ctrl: true, alt: true }, 'view:zoom-out'],
+  [{ key: '-', code: 'NumpadSubtract', ctrl: true, alt: true }, 'view:zoom-out'],
   ...Array.from({ length: STYLE_KEYS }, (_, i) => [
     { key: digitOf(i + 1), code: `Digit${digitOf(i + 1)}`, ctrl: true },
     `ieum:style-${i + 1}`,

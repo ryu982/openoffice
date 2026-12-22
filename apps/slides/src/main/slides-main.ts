@@ -5874,11 +5874,19 @@ export function buildSlidesMenu(): Menu {
     {
       label: tm('menuView'),
       submenu: [
-        { label: tm('menuZoomIn'), accelerator: 'CmdOrCtrl+=', click: () => send('zoom-in') },
-        { label: tm('menuZoomOut'), accelerator: 'CmdOrCtrl+-', click: () => send('zoom-out') },
+        {
+          label: tm('menuZoomIn'),
+          accelerator: isMac ? 'Cmd+Ctrl+=' : 'CmdOrCtrl+Alt+=',
+          click: () => send('zoom-in'),
+        },
+        {
+          label: tm('menuZoomOut'),
+          accelerator: isMac ? 'Cmd+Ctrl+-' : 'CmdOrCtrl+Alt+-',
+          click: () => send('zoom-out'),
+        },
         {
           label: tm('menuActualSize'),
-          accelerator: 'CmdOrCtrl+0',
+          accelerator: isMac ? 'Cmd+Ctrl+0' : 'CmdOrCtrl+Alt+0',
           click: () => send('zoom-reset'),
         },
         { type: 'separator' },

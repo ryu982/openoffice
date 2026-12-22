@@ -75,15 +75,31 @@ export function useMenuDock({ active, reserve, frame, container }: MenuDockOptio
   const [layoutTick, setLayoutTick] = useState(0)
   const [dock, setDock] = useState<MenuDock>({ mode: 'pending' })
 
-  // the buttons' own width (the box hugs its content in both modes)
+  // the buttons' own width (the box hugs its content in both modes); also watch
+  // `--ui-scale` on the document root because CSS `zoom` changes visual width
+  // without changing the element's unzoomed ResizeObserver content box
   useLayoutEffect(() => {
     if (!tools) return
     const measure = (): void => setWidth(Math.ceil(tools.getBoundingClientRect().width))
     measure()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(tools)
-    return () => observer.disconnect()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    observer?.observe(tools)
+    const root = tools.ownerDocument?.documentElement
+    let scaleObserver: MutationObserver | null = null
+    if (root && typeof MutationObserver === 'function') {
+      let lastScale = root.style.getPropertyValue('--ui-scale').trim()
+      scaleObserver = new MutationObserver(() => {
+        const nextScale = root.style.getPropertyValue('--ui-scale').trim()
+        if (nextScale === lastScale) return
+        lastScale = nextScale
+        measure()
+      })
+      scaleObserver.observe(root, { attributes: true, attributeFilter: ['style'] })
+    }
+    return () => {
+      observer?.disconnect()
+      scaleObserver?.disconnect()
+    }
   }, [tools])
 
   // hold a slot that wide; the last answer stands until the next one comes

@@ -30,6 +30,7 @@ import {
 } from './doc-marks.mjs'
 import { installDialogTheme } from './dialog-theme.mjs'
 import { installToolbarTheme } from './toolbar-theme.mjs'
+import { installUiScaleTheme } from './ui-scale-theme.mjs'
 import { createMenuReserve, installMenuReserveStyle } from './menu-reserve.mjs'
 import { installTextCursor } from './text-cursor.mjs'
 import { createMobileTextSelection } from './mobile-text-selection.mjs'
@@ -8519,6 +8520,8 @@ export const agentPlugin = {
     installDialogTheme()
     // One grey ink for the toolbar icons (studio-plugin/toolbar-theme.mjs).
     installToolbarTheme()
+    // Interface scale for studio chrome (studio-plugin/ui-scale-theme.mjs).
+    installUiScaleTheme()
     // Room in the menu-tab row for the app's own buttons (studio-plugin/menu-reserve.mjs).
     // The style is there from the start; the slot opens when the host says how wide.
     installMenuReserveStyle()

@@ -1747,7 +1747,8 @@ button.check-item:hover {
  * drag the canvas along with the chrome. */
 .excel-header,
 .status-bar,
-.copilot {
+.copilot,
+.modal-backdrop > .modal {
   zoom: var(--ui-scale);
 }
 
@@ -2147,7 +2148,7 @@ button.check-item:hover {
 }
 
 .app-shell.copilot-collapsed .sheet-body {
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: calc(34px * var(--ui-scale, 1)) minmax(0, 1fr);
 }
 
 /* "show the AI sidebar" off and the panel closed: AiChatPanel renders nothing,

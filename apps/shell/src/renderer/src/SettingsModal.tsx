@@ -152,7 +152,7 @@ const DOC_THEME_OPTIONS = [
 ] as const satisfies readonly { value: DocTheme; labelKey: StringKey }[]
 
 // Interface scale steps — the same presets as View → Interface Zoom (ui-scale.ts)
-const UI_SCALE_OPTIONS = [1, 1.1, 1.25, 1.5] as const
+const UI_SCALE_OPTIONS = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const
 
 const AI_FONT_SIZE_OPTIONS = [
   { value: 'default', labelKey: 'aiFontSizeDefault' },
@@ -1952,6 +1952,12 @@ export function SettingsModal({
   // live update state: the About row offers the update as soon as one is known
   useEffect(() => {
     const off = window.aiOffice.onUpdateStateChanged?.((s) => setUpdateState(s))
+    return () => off?.()
+  }, [])
+
+  // live interface scale: keeps the General selector in sync with Ctrl/Cmd + +/-/0 and View menu
+  useEffect(() => {
+    const off = window.aiOffice.onUiScaleChanged?.((scale) => setUiScale(scale))
     return () => off?.()
   }, [])
 

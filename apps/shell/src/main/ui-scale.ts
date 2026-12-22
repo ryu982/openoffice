@@ -24,9 +24,10 @@
  * not reflow clip instead of shrinking: at 175/200% the ribbon fits fewer items
  * and scrolls, the AI panel scrolls vertically, and Univer's formula bar and
  * sheet tabs keep rendering at 100%. Until those reflow, the presets stop at
- * 150% — the largest step every surface holds without clipping — and the higher
- * steps (plus Docs/Slides/PDF/Markdown/HTML chrome, which follow in a part 2)
- * wait for that work rather than shipping a setting that breaks the layout.
+ * 150% — the largest step every surface holds without clipping — while the
+ * Shell, Word, Excel, PowerPoint, PDF and Hangul (including embedded
+ * rhwp-studio) chrome all opt in to `--ui-scale` and respond globally to
+ * `Ctrl`/`Cmd` + `+`/`=`/`-`/`0` (see `ui-scale-shortcut.ts`).
  */
 import { webContents } from 'electron'
 

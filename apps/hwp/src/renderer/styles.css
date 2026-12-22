@@ -132,8 +132,8 @@ body {
 
 /* the document check panel opens below the menu row when the buttons sit on it */
 .hwp-app .doc-check {
-  top: calc(var(--hwp-menu-row-end, 0px) + 8px);
-  max-height: calc(100% - 16px - var(--hwp-menu-row-end, 0px));
+  top: calc(var(--hwp-menu-row-end, 0px) / var(--ui-scale, 1) + 8px);
+  max-height: calc(100% - 16px - var(--hwp-menu-row-end, 0px) / var(--ui-scale, 1));
 }
 
 /* the workpane button comes first among the app's buttons; the autosave toggle keeps the end */
@@ -1529,4 +1529,24 @@ body {
 .stale-modal-btn-primary:hover:not(:disabled) {
   border-color: var(--ieum-dialog-accent-strong);
   background: var(--ieum-dialog-accent-strong);
+}
+
+/* Interface scale (issue #1913).
+ *
+ * Host chrome surfaces opt in individually; `.hwp-stage` and `.hwp-editor-host`
+ * (and `.hwp-topbar-docked`, whose coordinates come from the studio iframe in
+ * unzoomed host px) stay unscaled. Inside the studio iframe,
+ * studio-plugin/ui-scale-theme.mjs scales the studio's own header, status bar,
+ * dialogs and context menu while leaving `#editor-area` untouched. */
+.hwp-topbar-tools,
+.ai-dock,
+.memo-side,
+.workpane-side,
+.doc-check,
+.hwp-notice,
+.hwp-preview-bar,
+.hwp-preview-status,
+.stale-modal-backdrop > .stale-modal,
+.macro-modal-backdrop > .macro-modal {
+  zoom: var(--ui-scale, 1);
 }
