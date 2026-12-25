@@ -44,7 +44,7 @@ Các ô nhỏ dưới **Tạo mới** tạo tài liệu mới trong một bướ
 
 Tập tin mới nằm trong thư mục đang được chọn ở thanh bên; nếu không chọn gì thì nó vào thư mục mặc định.
 
-Để ẩn ô hoặc đổi thứ tự, hãy chọn trong **Tài liệu mới trên Trang chủ** ở Cài đặt → Chung. Loại bạn tắt chỉ biến mất khỏi các ô và menu Mới; tệp thuộc loại đó vẫn mở như trước. Ở Trang chủ, ⌘N/Ctrl+N tạo loại đầu tiên còn hiển thị. Tắt một trình soạn thảo trong Cài đặt → Trình soạn thảo và AI thì khác: ô và mục menu của nó cũng biến mất, và khi mở tệp của nó sẽ được hỏi trước.
+Để ẩn ô hoặc đổi thứ tự, hãy chọn trong **Tài liệu mới trên Trang chủ** ở Cài đặt → Chung. Bạn cũng có thể đổi thứ tự ngay trên Trang chủ bằng cách kéo một ô đến vị trí mới; thứ tự đó được lưu trong cùng cài đặt. Loại bạn tắt chỉ biến mất khỏi các ô và menu Mới; tệp thuộc loại đó vẫn mở như trước. Ở Trang chủ, ⌘N/Ctrl+N tạo loại đầu tiên còn hiển thị. Tắt một trình soạn thảo trong Cài đặt → Trình soạn thảo và AI thì khác: ô và mục menu của nó cũng biến mất, và khi mở tệp của nó sẽ được hỏi trước.
 
 Một số ô dùng để làm gì:
 

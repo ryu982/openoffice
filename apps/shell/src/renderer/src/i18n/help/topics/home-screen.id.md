@@ -44,7 +44,7 @@ Ubin kecil di bawah **Buat baru** membuat dokumen baru dalam satu langkah. Tiap 
 
 File baru akan masuk ke folder yang sedang dipilih di bilah sisi; jika tidak ada yang dipilih, file masuk ke folder bawaan.
 
-Untuk menyembunyikan ubin atau mengubah urutannya, pilih di **Dokumen baru di Beranda** pada Pengaturan → Umum. Jenis yang dimatikan hanya hilang dari ubin dan menu Baru; file jenis itu tetap terbuka seperti biasa. Di Beranda, ⌘N/Ctrl+N membuat jenis pertama yang masih tampil. Mematikan editor di Pengaturan → Editor dan AI itu berbeda: ubin dan item menunya juga hilang, dan membuka filenya akan ditanyakan dulu.
+Untuk menyembunyikan ubin atau mengubah urutannya, pilih di **Dokumen baru di Beranda** pada Pengaturan → Umum. Urutannya juga bisa diubah langsung di Beranda dengan menyeret ubin ke tempat baru; urutan itu disimpan di pengaturan yang sama. Jenis yang dimatikan hanya hilang dari ubin dan menu Baru; file jenis itu tetap terbuka seperti biasa. Di Beranda, ⌘N/Ctrl+N membuat jenis pertama yang masih tampil. Mematikan editor di Pengaturan → Editor dan AI itu berbeda: ubin dan item menunya juga hilang, dan membuka filenya akan ditanyakan dulu.
 
 Apa yang dilakukan beberapa ubin:
 

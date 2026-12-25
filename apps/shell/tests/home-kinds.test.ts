@@ -138,8 +138,43 @@ describe('where the setting applies', () => {
     expect(home).toMatch(/visibleHomeKinds\(homeKinds\)/)
     // the format tiles come from the shown kinds; PDF tools is a text button beside [Open file]
     expect(home).toMatch(/shownKinds\.filter\(/)
-    expect(home).toMatch(/tileKinds\.map\(/)
+    // in the stored order, or while a tile is dragged in the order a drop would store
+    expect(home).toMatch(
+      /tileDrag \? tileDrag\.order\.filter\(\(kind\) => tileKinds\.includes\(kind\)\) : tileKinds/,
+    )
+    expect(home).toMatch(/tiles\.map\(/)
     expect(home).toMatch(/shownKinds\.includes\('pdfTools'\)/)
     expect(home).not.toMatch(/NEW_ITEMS/)
+  })
+
+  it('stores a tile dragged to a new place on Home in the same setting', () => {
+    const home = src('../src/renderer/src/Home.tsx')
+    expect(home).toMatch(/const \[homeKinds, setHomeKinds\] = useHomeKinds\(\)/)
+    // only a tile's own drag moves tiles: file rows and OS files carry other types
+    const over = home.slice(home.indexOf('const onTileDragOver ='))
+    expect(over.slice(0, over.indexOf('\n  }\n'))).toMatch(
+      /if \(!event\.dataTransfer\.types\.includes\(DRAG_HOME_KIND_MIME\)\) return\n\s+event\.preventDefault\(\)/,
+    )
+    const drop = home.slice(home.indexOf('const onTileDrop ='))
+    const onDrop = drop.slice(0, drop.indexOf('\n  }\n'))
+    expect(onDrop).toMatch(
+      /if \(!event\.dataTransfer\.types\.includes\(DRAG_HOME_KIND_MIME\)\) return/,
+    )
+    // the hidden kinds and PDF tools keep their places; an unmoved drop stores nothing
+    expect(onDrop).toMatch(/arrangeShownHomeKinds\(homeKinds, drag\.order\)/)
+    expect(onDrop).toMatch(/if \(next !== homeKinds\) setHomeKinds\(next\)/)
+    // a drag that ends without a drop (Esc, released elsewhere) puts the tiles back
+    expect(home).toMatch(/onDragEnd=\{endTileDrag\}/)
+    const end = home.slice(home.indexOf('const endTileDrag ='))
+    const onEnd = end.slice(0, end.indexOf('\n  }\n'))
+    expect(onEnd).toMatch(/tileDragRef\.current = null/)
+    expect(onEnd).toMatch(/setTileDrag\(null\)/)
+    // the place comes from the tiles as drawn, so repeated events ask for one order
+    expect(home).toMatch(/onDragEnter=\{\(e\) => onTileDragOver\(e, kind, tiles\)\}/)
+    expect(home).toMatch(/onDragOver=\{\(e\) => onTileDragOver\(e, kind, tiles\)\}/)
+    expect(over).toMatch(/homeKindTakingPlace\(shown, drag\.kind, over\)/)
+    // the icon inside a tile never starts a drag of its own
+    const css = src('../src/renderer/src/home.css')
+    expect(css).toMatch(/\.quick-card img \{[^}]*-webkit-user-drag: none;/)
   })
 })

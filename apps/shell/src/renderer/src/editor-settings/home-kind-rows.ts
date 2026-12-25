@@ -54,3 +54,39 @@ export function resetShownHomeKinds(
   const order = settings.order.map((kind) => (shown.includes(kind) ? sorted[next++] : kind))
   return { order, hidden: [...settings.hidden] }
 }
+
+/**
+ * `kinds` with `kind` standing where `target` stood (a tile dragged over
+ * another on Home): the kinds between the two move one place toward where the
+ * kind came from. Unchanged when either is not in the list.
+ */
+export function homeKindTakingPlace<K extends HomeKind>(
+  kinds: readonly K[],
+  kind: K,
+  target: K,
+): K[] {
+  const next = [...kinds]
+  const from = next.indexOf(kind)
+  const to = next.indexOf(target)
+  if (from < 0 || to < 0 || from === to) return next
+  next.splice(from, 1)
+  next.splice(to, 0, kind)
+  return next
+}
+
+/**
+ * Put the kinds in `arranged` in that sequence, in the places they hold now;
+ * every other kind keeps its place and the hidden marks stay. The same
+ * settings object comes back when nothing moves, so the caller can skip the
+ * store.
+ */
+export function arrangeShownHomeKinds(
+  settings: HomeKindsSettings,
+  arranged: readonly HomeKind[],
+): HomeKindsSettings {
+  const sequence = [...new Set(arranged)].filter((kind) => settings.order.includes(kind))
+  let next = 0
+  const order = settings.order.map((kind) => (sequence.includes(kind) ? sequence[next++] : kind))
+  if (order.every((kind, index) => kind === settings.order[index])) return settings
+  return { order, hidden: [...settings.hidden] }
+}

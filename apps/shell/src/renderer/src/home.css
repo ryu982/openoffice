@@ -388,6 +388,16 @@ body.vib .home {
 
 .quick-card img {
   flex-shrink: 0;
+  /* the tile is what drags, never its icon alone */
+  -webkit-user-drag: none;
+}
+
+/* the tile being dragged to a new place: an emptied slot where a drop would put it */
+.quick-card.dragging {
+  border-style: dashed;
+  border-color: var(--border-hover);
+  background: transparent;
+  opacity: 0.5;
 }
 
 .quick-title {

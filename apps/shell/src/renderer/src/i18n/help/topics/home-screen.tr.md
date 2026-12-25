@@ -44,7 +44,7 @@ Dosya listesinin hemen üstündeki satırda bulunan arama kutusu aynı anda iki 
 
 Yeni dosya, kenar çubuğunda o anda seçili olan klasöre gider; seçim yoksa varsayılan klasöre gider.
 
-Kutucukları gizlemek veya sıralarını değiştirmek için Ayarlar → Genel altındaki **Giriş ekranındaki yeni belgeler**’i kullanın. Kapattığınız bir tür yalnızca kutucuklardan ve Yeni menülerinden çıkar; o türdeki dosyalar eskisi gibi açılır. Giriş ekranında ⌘N/Ctrl+N hâlâ gösterilen ilk türü oluşturur. Ayarlar → Düzenleyiciler ve AI altında bir düzenleyiciyi kapatmak farklıdır: onun kutucukları ve menü öğeleri de kaybolur, dosyalarını açarken önce sorulur.
+Kutucukları gizlemek veya sıralarını değiştirmek için Ayarlar → Genel altındaki **Giriş ekranındaki yeni belgeler**’i kullanın. Sırayı doğrudan Giriş ekranında, bir kutucuğu yeni yerine sürükleyerek de değiştirebilirsiniz; bu sıra aynı ayara kaydedilir. Kapattığınız bir tür yalnızca kutucuklardan ve Yeni menülerinden çıkar; o türdeki dosyalar eskisi gibi açılır. Giriş ekranında ⌘N/Ctrl+N hâlâ gösterilen ilk türü oluşturur. Ayarlar → Düzenleyiciler ve AI altında bir düzenleyiciyi kapatmak farklıdır: onun kutucukları ve menü öğeleri de kaybolur, dosyalarını açarken önce sorulur.
 
 Bazı kutucukların yaptığı iş:
 

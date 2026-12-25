@@ -44,7 +44,7 @@ Les petites vignettes sous **Créer** créent un document en une étape. Chaque 
 
 Le nouveau fichier atterrit dans le dossier actuellement sélectionné dans la barre latérale ; sans sélection, il va dans le dossier par défaut.
 
-Pour masquer des vignettes ou changer leur ordre, utilisez **Nouveaux documents sur l’accueil** dans Paramètres → Général. Un type désactivé disparaît seulement des vignettes et des menus Nouveau ; ses fichiers s’ouvrent toujours normalement. Sur l’accueil, ⌘N/Ctrl+N crée le premier type encore affiché. Désactiver un éditeur dans Paramètres → Éditeurs et IA est autre chose : ses vignettes et ses entrées de menu disparaissent aussi, et ouvrir ses fichiers demande d’abord une confirmation.
+Pour masquer des vignettes ou changer leur ordre, utilisez **Nouveaux documents sur l’accueil** dans Paramètres → Général. Vous pouvez aussi changer l’ordre directement sur l’accueil en faisant glisser une vignette vers un autre emplacement ; cet ordre est enregistré dans le même réglage. Un type désactivé disparaît seulement des vignettes et des menus Nouveau ; ses fichiers s’ouvrent toujours normalement. Sur l’accueil, ⌘N/Ctrl+N crée le premier type encore affiché. Désactiver un éditeur dans Paramètres → Éditeurs et IA est autre chose : ses vignettes et ses entrées de menu disparaissent aussi, et ouvrir ses fichiers demande d’abord une confirmation.
 
 Ce que font certaines vignettes :
 

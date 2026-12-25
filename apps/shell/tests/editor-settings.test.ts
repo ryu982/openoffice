@@ -11,6 +11,8 @@ import {
 } from '../src/renderer/src/editor-settings/settings-sections'
 import { aiOffConfirm, aiOffStart } from '../src/renderer/src/editor-settings/ai-off'
 import {
+  arrangeShownHomeKinds,
+  homeKindTakingPlace,
   homeKindsInFirstOrder,
   moveShownHomeKind,
   resetShownHomeKinds,
@@ -20,7 +22,14 @@ import {
   editorSettingsStrings,
   editorSettingsText,
 } from '../src/renderer/src/i18n/strings-editor-settings'
-import { HOME_KINDS, defaultHomeKinds, type HomeKindsSettings } from '../src/shared/home-kinds'
+import {
+  HOME_KINDS,
+  defaultHomeKinds,
+  normalizeHomeKinds,
+  storedHomeKinds,
+  visibleHomeKinds,
+  type HomeKindsSettings,
+} from '../src/shared/home-kinds'
 import type { AppChoice, AppChoicePatch } from '../src/shared/editor-choice'
 
 describe('which settings sections show', () => {
@@ -232,6 +241,116 @@ describe('the home-kinds rows in Settings → General', () => {
 
   it('reads the first order as in order', () => {
     expect(homeKindsInFirstOrder(shownHomeKinds(defaultHomeKinds(), ['docs', 'hwp']))).toBe(true)
+  })
+})
+
+describe('the new-document tiles dragged into a new order on Home', () => {
+  const custom: HomeKindsSettings = {
+    order: [
+      'pdf',
+      'docx',
+      'xlsx',
+      'pptx',
+      'md',
+      'html',
+      'xmind',
+      'drawio',
+      'whiteboard',
+      'hwp',
+      'pdfTools',
+    ],
+    hidden: ['xlsx', 'pptx'],
+  }
+  /** the tiles Home draws: shown, their editor on, and not the PDF tools button */
+  const tilesOf = (settings: HomeKindsSettings) =>
+    visibleHomeKinds(settings).filter((kind) => kind !== 'pdfTools')
+
+  it('gives the dragged tile the place of the tile it is over', () => {
+    const tiles = ['docx', 'xlsx', 'pptx', 'md'] as const
+    // forward: the tiles in between step back one place
+    expect(homeKindTakingPlace(tiles, 'docx', 'pptx')).toEqual(['xlsx', 'pptx', 'docx', 'md'])
+    // backward: they step forward one place
+    expect(homeKindTakingPlace(tiles, 'md', 'xlsx')).toEqual(['docx', 'md', 'xlsx', 'pptx'])
+    // next to each other: a plain swap
+    expect(homeKindTakingPlace(tiles, 'xlsx', 'pptx')).toEqual(['docx', 'pptx', 'xlsx', 'md'])
+  })
+
+  it('leaves the tiles alone over the dragged tile itself or a tile not in the list', () => {
+    const tiles = ['docx', 'xlsx', 'pptx'] as const
+    expect(homeKindTakingPlace(tiles, 'xlsx', 'xlsx')).toEqual([...tiles])
+    expect(homeKindTakingPlace<'docx' | 'xlsx' | 'pptx' | 'hwp'>(tiles, 'hwp', 'docx')).toEqual([
+      ...tiles,
+    ])
+    expect(homeKindTakingPlace<'docx' | 'xlsx' | 'pptx' | 'hwp'>(tiles, 'docx', 'hwp')).toEqual([
+      ...tiles,
+    ])
+    // a copy either way, never the list it was given
+    expect(homeKindTakingPlace(tiles, 'xlsx', 'xlsx')).not.toBe(tiles)
+  })
+
+  it('stores the dropped order in the places the tiles held; hidden kinds and PDF tools stay', () => {
+    const tiles = tilesOf(custom)
+    expect(tiles).toEqual(['pdf', 'docx', 'md', 'html', 'xmind', 'drawio', 'whiteboard', 'hwp'])
+    // hwp dragged onto docx
+    const next = arrangeShownHomeKinds(custom, homeKindTakingPlace(tiles, 'hwp', 'docx'))
+    expect(next.order).toEqual([
+      'pdf',
+      'hwp',
+      'xlsx',
+      'pptx',
+      'docx',
+      'md',
+      'html',
+      'xmind',
+      'drawio',
+      'whiteboard',
+      'pdfTools',
+    ])
+    for (const kept of ['xlsx', 'pptx', 'pdfTools'] as const) {
+      expect(next.order.indexOf(kept), kept).toBe(custom.order.indexOf(kept))
+    }
+    expect(next.hidden).toEqual(custom.hidden)
+    expect(tilesOf(next)).toEqual(homeKindTakingPlace(tiles, 'hwp', 'docx'))
+    expect([...next.order].sort()).toEqual([...HOME_KINDS].sort())
+  })
+
+  it('returns the same settings when the drop moves nothing', () => {
+    expect(arrangeShownHomeKinds(custom, tilesOf(custom))).toBe(custom)
+    expect(arrangeShownHomeKinds(custom, [])).toBe(custom)
+    expect(arrangeShownHomeKinds(custom, ['md'])).toBe(custom)
+  })
+
+  it('ignores repeats and keeps every kind when the list names only some of them', () => {
+    const next = arrangeShownHomeKinds(custom, ['hwp', 'pdf', 'hwp'])
+    // the two named kinds trade the two places they held; nothing else moves
+    expect(next.order).toEqual([
+      'hwp',
+      'docx',
+      'xlsx',
+      'pptx',
+      'md',
+      'html',
+      'xmind',
+      'drawio',
+      'whiteboard',
+      'pdf',
+      'pdfTools',
+    ])
+    expect([...next.order].sort()).toEqual([...HOME_KINDS].sort())
+  })
+
+  it('survives the store: what a drop writes reads back as the same order', () => {
+    const first = defaultHomeKinds()
+    const dropped = arrangeShownHomeKinds(first, homeKindTakingPlace(tilesOf(first), 'hwp', 'docx'))
+    expect(dropped.order[0]).toBe('hwp')
+    expect(normalizeHomeKinds(storedHomeKinds(dropped))).toEqual(dropped)
+    // dragged back to where it was: nothing but the first state is left to store
+    const back = arrangeShownHomeKinds(
+      dropped,
+      homeKindTakingPlace(tilesOf(dropped), 'hwp', 'whiteboard'),
+    )
+    expect(back.order).toEqual([...HOME_KINDS])
+    expect(storedHomeKinds(back)).toEqual({})
   })
 })
 

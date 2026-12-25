@@ -44,7 +44,7 @@ Małe kafelki pod nagłówkiem **Utwórz nowy** tworzą nowy dokument jednym kro
 
 Nowy plik trafia do folderu aktualnie zaznaczonego na pasku bocznym; jeśli nic nie jest zaznaczone, trafia do folderu domyślnego.
 
-Aby ukryć kafelki lub zmienić ich kolejność, użyj **Nowe dokumenty na stronie głównej** w Ustawienia → Ogólne. Wyłączony typ znika tylko z kafelków i z menu Nowy; pliki tego typu nadal się otwierają. Na stronie głównej ⌘N/Ctrl+N tworzy pierwszy wciąż widoczny typ. Wyłączenie edytora w Ustawienia → Edytory i AI to co innego: znikają też jego kafelki i pozycje menu, a otwarcie jego plików najpierw wywołuje pytanie.
+Aby ukryć kafelki lub zmienić ich kolejność, użyj **Nowe dokumenty na stronie głównej** w Ustawienia → Ogólne. Kolejność można też zmienić bezpośrednio na stronie głównej, przeciągając kafelek w nowe miejsce; jest ona zapisywana w tym samym ustawieniu. Wyłączony typ znika tylko z kafelków i z menu Nowy; pliki tego typu nadal się otwierają. Na stronie głównej ⌘N/Ctrl+N tworzy pierwszy wciąż widoczny typ. Wyłączenie edytora w Ustawienia → Edytory i AI to co innego: znikają też jego kafelki i pozycje menu, a otwarcie jego plików najpierw wywołuje pytanie.
 
 Co robią niektóre kafelki:
 

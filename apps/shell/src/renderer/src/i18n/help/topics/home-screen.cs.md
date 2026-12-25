@@ -44,7 +44,7 @@ Malé dlaždice pod nadpisem **Vytvořit nový** vytvoří nový dokument jedin�
 
 Nový soubor se uloží do složky právě vybrané v postranním panelu; pokud není vybrána žádná, dostane se do výchozí složky.
 
-Chcete-li dlaždice skrýt nebo změnit jejich pořadí, použijte **Nové dokumenty na domovské stránce** v Nastavení → Obecné. Vypnutý typ zmizí jen z dlaždic a z nabídek Nový; soubory toho typu se dál otevírají jako dřív. Na domovské stránce vytvoří ⌘N/Ctrl+N první typ, který je stále zobrazený. Vypnutí editoru v Nastavení → Editory a AI je něco jiného: zmizí i jeho dlaždice a položky nabídek a při otevírání jeho souborů se aplikace nejdřív zeptá.
+Chcete-li dlaždice skrýt nebo změnit jejich pořadí, použijte **Nové dokumenty na domovské stránce** v Nastavení → Obecné. Pořadí můžete změnit i přímo na domovské stránce přetažením dlaždice na jiné místo; ukládá se do stejného nastavení. Vypnutý typ zmizí jen z dlaždic a z nabídek Nový; soubory toho typu se dál otevírají jako dřív. Na domovské stránce vytvoří ⌘N/Ctrl+N první typ, který je stále zobrazený. Vypnutí editoru v Nastavení → Editory a AI je něco jiného: zmizí i jeho dlaždice a položky nabídek a při otevírání jeho souborů se aplikace nejdřív zeptá.
 
 Co dělají některé dlaždice:
 
